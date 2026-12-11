@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h}"
-SOURCE="$PWD/.build/Happ Monitor.app"
+SOURCE="${HAPP_BUILD_OUTPUT:-$PWD/.build/Happ Monitor.app}"
 DEST="$HOME/Applications/Happ Monitor.app"
 mkdir -p "$HOME/Applications"
 if [[ -e "$DEST/Contents/Info.plist" ]]; then

@@ -6,6 +6,7 @@ trap 'rm -rf "$STAGING"' EXIT
 APP="$STAGING/Happ Monitor.app"
 SIGNING_IDENTITY="${HAPP_SIGNING_IDENTITY:-Happ Monitor Local Signing}"
 BUILD_ARCH="${HAPP_BUILD_ARCH:-$(uname -m)}"
+BUILD_OUTPUT="${HAPP_BUILD_OUTPUT:-$PWD/.build/Happ Monitor.app}"
 case "$BUILD_ARCH" in
   arm64|x86_64) ;;
   *) echo 'HAPP_BUILD_ARCH must be arm64 or x86_64.' >&2; exit 1 ;;
@@ -20,8 +21,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>HappMonitor</string>
 <key>CFBundleIdentifier</key><string>local.deniszutaev.happ-monitor</string>
 <key>CFBundleName</key><string>Happ Monitor</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>3.0</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>3.1</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string><string>zh-Hans</string><string>es</string><string>fr</string><string>ar</string></array>
@@ -32,5 +33,7 @@ PLIST
 xattr -cr "$APP"
 codesign --force --sign "$SIGNING_IDENTITY" --identifier local.deniszutaev.happ-monitor "$APP"
 codesign --verify --deep --strict "$APP"
-ditto --norsrc --noextattr "$APP" "$PWD/.build/Happ Monitor.app"
-echo "Built: $PWD/.build/Happ Monitor.app"
+mkdir -p "${BUILD_OUTPUT:h}"
+ditto --norsrc --noextattr "$APP" "$BUILD_OUTPUT"
+xattr -cr "$BUILD_OUTPUT"
+echo "Built: $BUILD_OUTPUT"
