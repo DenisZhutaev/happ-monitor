@@ -55,6 +55,8 @@ func runSelfTests() {
     var ranked = rankedServers(samples: samples, subscription: sub, preferences: prefs, now: now)
     check(ranked.map(\.name) == ["Германия", "США"], "median and majority exclude spikes and flaky server")
     check(ranked.first?.ping == 100, "median")
+    let countryFirst = [ServerCandidate(name: "Авто", ping: 1), ServerCandidate(name: "Германия", ping: 200), ServerCandidate(name: "Custom", ping: 2)]
+    check(rankedServers(samples: [countryFirst, countryFirst, countryFirst], subscription: sub, preferences: MonitorPreferences(), now: now).map(\.name) == ["Германия", "Авто", "Custom"], "country servers precede faster generic servers")
     prefs.pinned[sub] = "США"
     check(rankedServers(samples: samples, subscription: sub, preferences: prefs, now: now).map(\.name) == ["США"], "pinned only")
     prefs.pinned[sub] = "Россия"
@@ -99,5 +101,6 @@ func runSelfTests() {
     for index in 0..<150 { store.log("Test \(index)") }
     check(store.history.count == 100, "history bounded")
     count += runFeatureTests()
+    count += runStabilityTests()
     print("\(count) checks passed")
 }

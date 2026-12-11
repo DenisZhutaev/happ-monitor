@@ -136,7 +136,12 @@ func rankedServers(samples: [[ServerCandidate]], subscription: String, preferenc
         let favorite = preferences.rules[key]?.favorite == true || country.map { preferences.favoriteCountries.contains($0) } == true
         return Double(server.ping) * (1 + rate * 2) * (favorite ? 0.8 : 1)
     }
-    return candidates.sorted { score($0) == score($1) ? $0.name < $1.name : score($0) < score($1) }
+    return candidates.sorted {
+        let leftCountry = effectiveCountry($0.name, subscription: subscription, preferences: preferences) != nil
+        let rightCountry = effectiveCountry($1.name, subscription: subscription, preferences: preferences) != nil
+        if leftCountry != rightCountry { return leftCountry }
+        return score($0) == score($1) ? $0.name < $1.name : score($0) < score($1)
+    }
 }
 func keepWorkingServer(current: ServerCandidate, best: ServerCandidate, pinned: String?) -> Bool {
     guard pinned == nil || pinned == "" else { return current.name == best.name }
@@ -161,7 +166,7 @@ func runCommand(_ executable: String, _ arguments: [String], timeout: Double = 1
         return CommandResult(code: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
     } catch { return CommandResult(code: -1, output: "") }
 }
-struct VPNInfo {
+struct VPNInfo: Equatable {
     let status: String
     let interface: String?
     let address: String?

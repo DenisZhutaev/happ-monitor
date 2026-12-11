@@ -5,6 +5,13 @@ struct ServerCandidate {
     let name: String
     let ping: Int
 }
+struct HappSnapshot {
+    let subscription: String
+    let selected: String?
+    let servers: [ServerCandidate]
+    let candidates: [ServerCandidate]
+    let testing: Bool
+}
 func isRussianServer(_ name: String) -> Bool {
     if name.contains("🇷🇺") { return true }
     let pattern = #"(?i)(?<![\p{L}\p{N}])(россия|российск[\p{L}]*|russia|russian|рф|ru|rus|москва|moscow|moskva|санкт[ -]?петербург|saint[ -]?petersburg|st[ .-]+petersburg|спб)(?![\p{L}\p{N}])"#
@@ -63,8 +70,8 @@ final class HappControl {
         AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         return root
     }
-    func subscription() throws -> AXUIElement {
-        let visible = all(try root()).filter { text($0).hasPrefix("subscription:") }
+    func subscription(in elements: [AXUIElement]? = nil) throws -> AXUIElement {
+        let visible = try (elements ?? all(root())).filter { text($0).hasPrefix("subscription:") }
         if !visible.isEmpty { cachedSubscriptions = visible }
         let subscriptions = cachedSubscriptions.filter { text($0).hasPrefix("subscription:") }
         let selected = subscriptions.filter { all($0).contains(where: isSelectedServer) }
@@ -85,6 +92,31 @@ final class HappControl {
         return target
     }
     func subscriptionName() throws -> String { name(try subscription()) }
+    // One coherent tree read, on the serial control queue, rather than three full app traversals on the UI thread.
+    func snapshot() throws -> HappSnapshot {
+        let elements = all(try root())
+        let subscription = try subscription(in: elements)
+        let nodes = all(subscription)
+        var names = Set<String>()
+        let servers: [ServerCandidate] = nodes.compactMap { element in
+            var actions: CFArray?
+            guard AXUIElementCopyActionNames(element, &actions) == .success else { return nil }
+            let selectable = (actions as? [String] ?? []).contains { action in
+                var description: CFString?
+                AXUIElementCopyActionDescription(element, action as CFString, &description)
+                return description as String? == "Выбрать сервер"
+            }
+            guard selectable else { return nil }
+            let description = text(element)
+            let serverName = description.components(separatedBy: ",")[0].trimmingCharacters(in: .whitespaces)
+            guard !serverName.isEmpty, names.insert(serverName).inserted else { return nil }
+            return parseCandidate(description) ?? ServerCandidate(name: serverName, ping: -1)
+        }
+        let selected = nodes.first(where: isSelectedServer).map { text($0).components(separatedBy: ",")[0].trimmingCharacters(in: .whitespaces) }
+        return HappSnapshot(subscription: name(subscription), selected: selected, servers: servers,
+                            candidates: eligibleCandidates(nodes.compactMap { parseCandidate(text($0)) }),
+                            testing: elements.contains { text($0) == "Тест пинга" })
+    }
     func revealMainWindow() throws {
         let app = try root()
         if let windowMenu = all(app).first(where: { (value($0, kAXIdentifierAttribute) as? String) == "com.apple.menu.window" }) {
@@ -135,8 +167,8 @@ final class HappControl {
         }
     }
     func testing() throws -> Bool { all(try root()).contains { text($0) == "Тест пинга" } }
-    func select(_ candidate: ServerCandidate) throws {
-        guard serverAllowed(candidate.name, subscription: try subscriptionName(), preferences: MonitorStore.shared.preferences) else { throw ControlError.message("Сервер исключён настройками выбора") }
+    func select(_ candidate: ServerCandidate, preferences: MonitorPreferences) throws {
+        guard serverAllowed(candidate.name, subscription: try subscriptionName(), preferences: preferences) else { throw ControlError.message("Сервер исключён настройками выбора") }
         let matches = all(try subscription()).filter { parseCandidate(text($0))?.name == candidate.name }
         guard matches.count == 1 else { throw ControlError.message("Сервер изменился, требуется новый замер") }
         try perform(matches[0], named: "Выбрать сервер")

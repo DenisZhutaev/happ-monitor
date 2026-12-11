@@ -23,6 +23,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var permissionLabel: NSTextField?
     private var serviceLabel: NSTextField?
     var connectionStatus: (() -> String)?
+    var diagnosticSummary: (() -> String)?
+    var onRepair: (() -> Void)?
+    private var diagnosisLabel: NSTextField?
     private var errorsOnly = false
     private var savedSubscription: String?
     private var savedServers: [ServerCandidate] = []
@@ -268,8 +271,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let permission = label("Доступ к управлению: \(L(AXIsProcessTrusted() ? "разрешён" : "не выдан"))", y: 4, width: 470)
         permissionLabel = permission; view.addSubview(permission)
         let service = label("", x: 485, y: 4, width: 240); serviceLabel = service; view.addSubview(service)
-        view.addSubview(label("Начните с подключения в Happ. Затем разрешите управление и выполните проверку из меню HM.", y: 37))
-        button("Открыть Happ", x: 12, y: 80, width: 180, in: view) { [weak self] in self?.onOpenHapp?() }
+        let diagnosis = label(diagnosticSummary?() ?? "После подключения проверка связи запускается автоматически.", y: 37)
+        diagnosisLabel = diagnosis; view.addSubview(diagnosis)
+        button("Исправить подключение", x: 12, y: 80, width: 180, in: view) { [weak self] in self?.onRepair?() }
         button("Разрешить управление Happ…", x: 200, y: 80, width: 280, in: view) { [weak self] in self?.onRequestControl?() }
         view.addSubview(checkbox("Только ошибки", checked: errorsOnly, x: 490, y: 80, width: 230) { [weak self] value in self?.errorsOnly = value; self?.refreshDiagnostics() })
         let scroller = NSScrollView(frame: NSRect(x: 12, y: 120, width: 720, height: 232))
@@ -303,6 +307,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         permissionLabel?.stringValue = L("Доступ к управлению: \(L(AXIsProcessTrusted() ? "разрешён" : "не выдан"))")
         let status = ["Connected": "подключено", "Disconnected": "отключено", "Connecting": "подключение", "Disconnecting": "отключение"][connectionStatus?() ?? ""] ?? "неизвестно"
         serviceLabel?.stringValue = L("Служба Happ: \(L(status))")
+        diagnosisLabel?.stringValue = L(diagnosticSummary?() ?? "После подключения проверка связи запускается автоматически.")
         let report = DiagnosticLog.shared.report(errorsOnly: errorsOnly)
         diagnosticText?.string = DiagnosticLog.shared.unavailable ? L("Запись журнала недоступна. Проверьте свободное место и права доступа.") : (report.isEmpty ? L("Журнал пуст") : report)
     }
