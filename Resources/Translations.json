@@ -1216,5 +1216,117 @@
     "es": "Abrir diagnóstico para resolverlo",
     "fr": "Ouvrir le diagnostic pour résoudre le problème",
     "ar": "افتح التشخيص لحل المشكلة"
+  },
+  "Приоритет: серверы стран, затем остальные": {
+    "en": "Priority: country servers, then other servers",
+    "zh-Hans": "优先使用已识别国家的服务器，再尝试其他服务器",
+    "es": "Prioridad: servidores con país identificado, después los demás",
+    "fr": "Priorité : serveurs avec pays identifié, puis les autres",
+    "ar": "الأولوية: خوادم الدول المعروفة، ثم الخوادم الأخرى"
+  },
+  "Исправить подключение": {
+    "en": "Repair connection",
+    "zh-Hans": "修复连接",
+    "es": "Reparar conexión",
+    "fr": "Réparer la connexion",
+    "ar": "إصلاح الاتصال"
+  },
+  "Проверки и сведения": {
+    "en": "Checks and details",
+    "zh-Hans": "检查与详情",
+    "es": "Comprobaciones y detalles",
+    "fr": "Vérifications et détails",
+    "ar": "الفحوصات والتفاصيل"
+  },
+  "Сеть изменилась; проверяю подключение заново": {
+    "en": "Network changed; checking the connection again",
+    "zh-Hans": "网络已更改，正在重新检查连接",
+    "es": "La red cambió; comprobando la conexión",
+    "fr": "Réseau modifié ; nouvelle vérification de la connexion",
+    "ar": "تغيّرت الشبكة؛ جارٍ فحص الاتصال من جديد"
+  },
+  "Проверяю службу и соединение…": {
+    "en": "Checking the service and connection…",
+    "zh-Hans": "正在检查服务和连接…",
+    "es": "Comprobando el servicio y la conexión…",
+    "fr": "Vérification du service et de la connexion…",
+    "ar": "جارٍ فحص الخدمة والاتصال…"
+  },
+  "Мониторинг на паузе. Нажмите «Возобновить».": {
+    "en": "Monitoring is paused. Choose Resume.",
+    "zh-Hans": "监控已暂停。请选择“恢复”。",
+    "es": "La supervisión está en pausa. Pulsa Reanudar.",
+    "fr": "Surveillance en pause. Choisissez Reprendre.",
+    "ar": "المراقبة متوقفة مؤقتًا. اختر استئناف."
+  },
+  "Связь работает. Дополнительная проверка не нужна.": {
+    "en": "Connection is working. No extra check needed.",
+    "zh-Hans": "连接正常，无需额外检查。",
+    "es": "La conexión funciona. No hace falta otra comprobación.",
+    "fr": "La connexion fonctionne. Aucune autre vérification nécessaire.",
+    "ar": "الاتصال يعمل. لا حاجة إلى فحص إضافي."
+  },
+  "Связь работает. Для автовыбора откройте окно Happ.": {
+    "en": "Connection is working. Open Happ for automatic server selection.",
+    "zh-Hans": "连接正常。请打开 Happ 窗口以自动选择服务器。",
+    "es": "La conexión funciona. Abre Happ para la selección automática.",
+    "fr": "La connexion fonctionne. Ouvrez Happ pour la sélection automatique.",
+    "ar": "الاتصال يعمل. افتح نافذة Happ للاختيار التلقائي للخادم."
+  },
+  "Разрешите управление Happ в настройках macOS.": {
+    "en": "Allow control of Happ in macOS settings.",
+    "zh-Hans": "请在 macOS 设置中允许控制 Happ。",
+    "es": "Permite controlar Happ en los ajustes de macOS.",
+    "fr": "Autorisez le contrôle de Happ dans les réglages macOS.",
+    "ar": "اسمح بالتحكم في Happ من إعدادات macOS."
+  },
+  "Повторная попытка через %@ с": {
+    "en": "Retry in {0} s",
+    "zh-Hans": "{0} 秒后重试",
+    "es": "Nuevo intento en {0} s",
+    "fr": "Nouvel essai dans {0} s",
+    "ar": "إعادة المحاولة خلال {0} ث"
+  },
+  "Ожидаю интерфейс подключения. Проверка повторится автоматически.": {
+    "en": "Waiting for the tunnel interface. The check will retry automatically.",
+    "zh-Hans": "正在等待隧道接口，将自动重试检查。",
+    "es": "Esperando la interfaz. La comprobación se repetirá automáticamente.",
+    "fr": "En attente de l’interface. La vérification sera relancée automatiquement.",
+    "ar": "بانتظار واجهة الاتصال. سيُعاد الفحص تلقائيًا."
+  },
+  "Туннель подключён, но контрольные запросы не проходят.": {
+    "en": "Tunnel connected, but connection checks are failing.",
+    "zh-Hans": "隧道已连接，但连接检查失败。",
+    "es": "El túnel está conectado, pero las comprobaciones fallan.",
+    "fr": "Tunnel connecté, mais les vérifications échouent.",
+    "ar": "النفق متصل، لكن طلبات الفحص تفشل."
+  },
+  "Для списка серверов откройте главное окно Happ.": {
+    "en": "Open the main Happ window to read the server list.",
+    "zh-Hans": "请打开 Happ 主窗口以读取服务器列表。",
+    "es": "Abre la ventana principal de Happ para ver los servidores.",
+    "fr": "Ouvrez la fenêtre principale de Happ pour lire les serveurs.",
+    "ar": "افتح نافذة Happ الرئيسية لقراءة قائمة الخوادم."
+  },
+  "Соединение разорвано. Можно запустить исправление.": {
+    "en": "Connection lost. You can run Repair connection.",
+    "zh-Hans": "连接已断开，可以运行连接修复。",
+    "es": "Se perdió la conexión. Puedes iniciar la reparación.",
+    "fr": "Connexion perdue. Vous pouvez lancer la réparation.",
+    "ar": "انقطع الاتصال. يمكنك بدء الإصلاح."
+  },
+  "Ожидаю состояние службы Happ.": {
+    "en": "Waiting for the Happ service status.",
+    "zh-Hans": "正在等待 Happ 服务状态。",
+    "es": "Esperando el estado del servicio Happ.",
+    "fr": "En attente de l’état du service Happ.",
+    "ar": "بانتظار حالة خدمة Happ."
+  },
+  "После подключения проверка связи запускается автоматически.": {
+    "en": "Connection checks start automatically after connecting.",
+    "zh-Hans": "连接后将自动开始检查。",
+    "es": "Las comprobaciones comienzan automáticamente al conectar.",
+    "fr": "Les vérifications démarrent automatiquement après la connexion.",
+    "ar": "يبدأ فحص الاتصال تلقائيًا بعد الاتصال."
   }
 }
