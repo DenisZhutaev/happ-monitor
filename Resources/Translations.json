@@ -1328,5 +1328,124 @@
     "es": "Las comprobaciones comienzan automáticamente al conectar.",
     "fr": "Les vérifications démarrent automatiquement après la connexion.",
     "ar": "يبدأ فحص الاتصال تلقائيًا بعد الاتصال."
+  },
+  "Статистика": {
+    "en": "Statistics",
+    "zh-Hans": "统计",
+    "es": "Estadísticas",
+    "fr": "Statistiques",
+    "ar": "الإحصاءات"
+  },
+  "За последние 24 часа": {
+    "en": "Last 24 hours",
+    "zh-Hans": "过去 24 小时",
+    "es": "Últimas 24 horas",
+    "fr": "Dernières 24 heures",
+    "ar": "آخر 24 ساعة"
+  },
+  "Задержка HTTPS · последние 100 проверок": {
+    "en": "HTTPS latency · last 100 successful checks",
+    "zh-Hans": "HTTPS 延迟 · 最近 100 次成功检测",
+    "es": "Latencia HTTPS · últimas 100 comprobaciones correctas",
+    "fr": "Latence HTTPS · 100 derniers tests réussis",
+    "ar": "زمن استجابة HTTPS · آخر 100 فحص ناجح"
+  },
+  "Лучшие серверы в этой сети · текущий сеанс": {
+    "en": "Best servers on this network · current session",
+    "zh-Hans": "此网络的最佳服务器 · 当前会话",
+    "es": "Mejores servidores de esta red · sesión actual",
+    "fr": "Meilleurs serveurs de ce réseau · session actuelle",
+    "ar": "أفضل خوادم هذه الشبكة · الجلسة الحالية"
+  },
+  "Последние ошибки": {
+    "en": "Recent errors",
+    "zh-Hans": "最近的错误",
+    "es": "Errores recientes",
+    "fr": "Erreurs récentes",
+    "ar": "آخر الأخطاء"
+  },
+  "Связь подтверждена": {
+    "en": "Confirmed uptime",
+    "zh-Hans": "已确认在线时间",
+    "es": "Tiempo de conexión confirmado",
+    "fr": "Connexion confirmée",
+    "ar": "مدة الاتصال المؤكدة"
+  },
+  "Обрывы": {
+    "en": "Disconnections",
+    "zh-Hans": "断开次数",
+    "es": "Desconexiones",
+    "fr": "Déconnexions",
+    "ar": "مرات الانقطاع"
+  },
+  "Автовосстановления": {
+    "en": "Automatic recoveries",
+    "zh-Hans": "自动恢复次数",
+    "es": "Recuperaciones automáticas",
+    "fr": "Rétablissements automatiques",
+    "ar": "مرات الاستعادة التلقائية"
+  },
+  "Среднее время": {
+    "en": "Average time",
+    "zh-Hans": "平均时间",
+    "es": "Tiempo medio",
+    "fr": "Durée moyenne",
+    "ar": "متوسط الوقت"
+  },
+  "Средняя задержка": {
+    "en": "Average latency",
+    "zh-Hans": "平均延迟",
+    "es": "Latencia media",
+    "fr": "Latence moyenne",
+    "ar": "متوسط زمن الاستجابة"
+  },
+  "Проверка заняла слишком много времени": {
+    "en": "Check timed out",
+    "zh-Hans": "检测超时",
+    "es": "Tiempo de espera agotado",
+    "fr": "Délai de vérification dépassé",
+    "ar": "انتهت مهلة الفحص"
+  },
+  "Проверено в %@": {
+    "en": "Checked at {0}",
+    "zh-Hans": "检测时间 {0}",
+    "es": "Comprobado a las {0}",
+    "fr": "Vérifié à {0}",
+    "ar": "آخر فحص {0}"
+  },
+  "Подключаюсь к %@…": {
+    "en": "Connecting to {0}…",
+    "zh-Hans": "正在连接 {0}…",
+    "es": "Conectando a {0}…",
+    "fr": "Connexion à {0}…",
+    "ar": "جارٍ الاتصال بـ {0}…"
+  },
+  "Проверяю доступные серверы…": {
+    "en": "Checking available servers…",
+    "zh-Hans": "正在检测可用服务器…",
+    "es": "Comprobando servidores disponibles…",
+    "fr": "Vérification des serveurs disponibles…",
+    "ar": "جارٍ فحص الخوادم المتاحة…"
+  },
+  "Настройки сохраняются сразу. После неудачного подключения сервер исключается на 10 минут. При подборе учитываются задержка и история соединений.": {
+    "en": "Settings are saved immediately. Failed servers are skipped for 10 minutes. Selection uses latency and connection history.",
+    "zh-Hans": "设置会立即保存。连接失败的服务器将被跳过 10 分钟。选择时会考虑延迟和连接历史。",
+    "es": "Los ajustes se guardan al instante. Los servidores fallidos se omiten 10 minutos. Se consideran la latencia y el historial.",
+    "fr": "Enregistrement immédiat. Les serveurs en échec sont ignorés pendant 10 minutes. La sélection tient compte de la latence et de l’historique.",
+    "ar": "تُحفظ الإعدادات فورًا. تُستبعد الخوادم التي فشلت لمدة 10 دقائق. يعتمد الاختيار على زمن الاستجابة وسجل الاتصال."
+  },
+  "Пауза": {
+    "en": "Paused",
+    "zh-Hans": "已暂停",
+    "es": "En pausa",
+    "fr": "En pause",
+    "ar": "متوقف مؤقتًا"
+  },
+  "Восстановление связи": {
+    "en": "Restoring connection",
+    "zh-Hans": "正在恢复连接",
+    "es": "Restableciendo conexión",
+    "fr": "Rétablissement de la connexion",
+    "ar": "استعادة الاتصال"
   }
 }
