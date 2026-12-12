@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import ApplicationServices
 import ServiceManagement
 import UserNotifications
@@ -77,7 +78,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var settings = SettingsWindow(store: store)
     private var item: NSStatusItem!
     private let menu = NSMenu()
-    private var recent = RecentServers()
+    private lazy var recent = RecentServers.restore(store.defaults)
+    private lazy var insights = Insights(store.defaults)
+    private weak var serverList: NSMenu?
+    private weak var favoritesList: NSMenu?
+    private let shortcuts = Shortcuts()
+    private let updater = ReleaseCheck()
+    private var lowBattery = false
+    private var mode: MonitorMode { lowBattery && store.preferences.batterySaver != false ? .eco : store.preferences.mode ?? .stable }
+    private var decisionPreferences: MonitorPreferences { var p = store.preferences; p.mode = mode; return p }
+    private var manualUntil = Date.distantPast
+    private var requestedServer: (String,String)?
+    private var reserve: ServerCandidate?
+    private var statusTicket = UUID()
+    private var snapshotTicket = UUID()
+    private var recoveryOrigin: String?
+    private var lastUpdate = Date.distantPast
     private var fastPath = false
     private var retriedWindow = false
     private var busySince = Date()
@@ -153,13 +169,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return self.recent.recent(scope: self.networkObserver.scope, sub: sub)
                 .sorted { $0.cost < $1.cost }.map(\.description)
         }
-        settings.clearRecent = { [weak self] in self?.recent = RecentServers() }
+        settings.insights = insights
+        settings.clearRecent = { [weak self] in
+            guard let self else { return }
+            self.recent = RecentServers(); self.recent.persist(self.store.defaults); self.insights.clear()
+        }
         settings.connectionStatus = { [weak self] in self?.vpn.status ?? "Unknown" }
         settings.diagnosticSummary = { [weak self] in self?.shortDiagnosis() ?? "Проверка соединения…" }
         settings.onRepair = { [weak self] in self?.repairNow() }
         networkObserver.onChange = { [weak self] in self?.networkChanged() }
         networkObserver.onRoute = { [weak self] in self?.lastStatusPoll = .distantPast; self?.scheduleTick(soon: true) }
-        networkObserver.start()
+        networkObserver.start(); configureKeys()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         settings.onLanguageChange = { [weak self] in self?.renderIcon(); self?.rebuildMenu() }
         settings.onRequestControl = { [weak self] in self?.requestAccessibility() }
@@ -180,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if CommandLine.arguments.contains("--show-settings") { openSettings() }
         else if !UserDefaults.standard.bool(forKey: "onboarding.seen.v1") {
             UserDefaults.standard.set(true, forKey: "onboarding.seen.v1")
-            openDiagnostics()
+            wizard()
         }
         scheduleTick()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
@@ -205,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func willSleep() {
         timer?.invalidate(); timer = nil
-        sleeping = true
+        sleeping = true; insights.resetTrend()
         generation += 1; probeLease = nil; probing = false
         if recovering { cancelRecovery("Проверка после пробуждения") }
     }
@@ -222,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.log("Mac вышел из сна; состояние проверяется заново"); tick()
     }
     private func networkChanged() {
+        manualUntil = .distantPast; insights.resetTrend(); reserve = nil
         DiagnosticLog.shared.record("network.changed")
         if recovering { cancelRecovery("Сеть изменилась; проверяю подключение заново") }
         snapshotFresh = false
@@ -232,22 +253,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tick()
     }
     private var recoveryDue: Bool {
-        store.preferences.automatic && !store.preferences.paused() &&
+        networkObserver.hasLink && Date() >= manualUntil && store.preferences.automatic && !store.preferences.paused() &&
             automaticRecoveryReady(connected: vpn.connected, failures: probeFailures, connectedSince: connectedSince,
                                    settlingUntil: networkSettlingUntil, nextAttempt: nextRecovery)
     }
     private func tick() {
         guard !sleeping else { return }
         defer { scheduleTick() }
+        if item != nil && store.preferences.updates != false && Date().timeIntervalSince(lastUpdate) > 86400 && networkObserver.hasLink {
+            lastUpdate = Date()
+            let key = "checkedUpdate4"
+            if Date().timeIntervalSince1970 - store.defaults.double(forKey:key) >= 86400 {
+                store.defaults.set(Date().timeIntervalSince1970, forKey:key)
+                updater.check(manual:false)
+            }
+        }
         let paused = store.preferences.paused()
         let stable = health?.healthy == true && !repairRequested && !recovering && !menuTracking
-        let poll: TimeInterval = paused ? 30 : (stable ? 8 : 2)
-        let snapshotInterval: TimeInterval = stable ? 20 : 5
+        let poll: TimeInterval = paused ? 30 : (stable ? (mode == .eco ? 16 : 8) : 2)
+        let snapshotInterval: TimeInterval = stable ? mode.period : 5
+        if fetchingStatus && Date().timeIntervalSince(lastStatusPoll) > 12 {
+            statusTicket = UUID(); fetchingStatus = false
+            DiagnosticLog.shared.record("status.timeout", level: "error")
+        }
+        if readingSnapshot && Date().timeIntervalSince(lastSnapshot) > 20 {
+            snapshotTicket = UUID(); readingSnapshot = false; snapshotFresh = false
+            DiagnosticLog.shared.record("snapshot.timeout", level: "error")
+        }
         if let lease = probeLease, Date().timeIntervalSince(lease.started) > 12 {
             probeLease = nil; probing = false; candidateProbeStarted = false; lastProbe = .distantPast
             DiagnosticLog.shared.record("probe.timeout", level: "error")
         }
-        if Date().timeIntervalSince(lastMaintenance) >= 60 { lastMaintenance = Date(); recent.prune(); store.pruneHistory(); DiagnosticLog.shared.maintenance() }
+        if Date().timeIntervalSince(lastMaintenance) >= 60 { lastMaintenance = Date(); lowBattery = MonitorMode.lowBattery(); insights.prune(); recent.prune(); recent.persist(store.defaults); store.pruneHistory(); DiagnosticLog.shared.maintenance() }
         if let until = store.preferences.pauseUntil, Date() >= until {
             store.preferences.pauseUntil = nil; store.save(); lastStatusPoll = .distantPast; lastProbe = .distantPast
             store.log("Пауза завершена; автовосстановление возобновлено")
@@ -255,17 +292,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if Date().timeIntervalSince(lastStatusPoll) >= poll && !fetchingStatus {
             fetchingStatus = true; lastStatusPoll = Date()
-            let runner = statusRunner, epoch = generation
+            statusTicket = UUID()
+            let runner = statusRunner, epoch = generation, ticket = statusTicket
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let value = runner()
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
+                    guard self.statusTicket == ticket else { return }
                     if self.generation != epoch { self.fetchingStatus = false; self.lastStatusPoll = .distantPast; return }
                     self.applyStatus(value)
                 }
             }
         }
         if !paused && Date().timeIntervalSince(lastSnapshot) >= snapshotInterval && !recovering { readSnapshot() }
+        if recovering && !networkObserver.hasLink && phase != .connecting { cancelRecovery("Нет сети") }
         if recovering { stepRecovery() }
 
         if !recovering && !repairRequested && !probing && !fetchingStatus && recoveryDue {
@@ -275,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 beginRecovery(manual: false)
             }
         }
-        if !repairRequested && !recovering && !paused && vpn.connected && !probing && !fetchingStatus && Date().timeIntervalSince(lastProbe) >= (health?.healthy == true ? 20 : 5) {
+        if !repairRequested && !recovering && !paused && vpn.connected && !probing && !fetchingStatus && Date().timeIntervalSince(lastProbe) >= (health?.healthy == true ? mode.period : 5) {
             startProbe(forCandidate: false)
         }
         renderIcon(); rebuildMenu()
@@ -315,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 repairRequested = false; beginRecovery(manual: true)
             }
         }
-        if value.connected && !recovering && !probing && !recoveryDue && (changed || Date().timeIntervalSince(lastProbe) >= (health?.healthy == true ? 20 : 5)) {
+        if value.connected && !recovering && !probing && !recoveryDue && (changed || Date().timeIntervalSince(lastProbe) >= (health?.healthy == true ? mode.period : 5)) {
             startProbe(forCandidate: false)
         }
         if changed || recoveryDue { scheduleTick(soon: true) }
@@ -327,12 +367,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func readSnapshot() {
         guard !readingSnapshot, !recovering else { return }
         readingSnapshot = true; lastSnapshot = Date()
-        let epoch = generation
+        snapshotTicket = UUID()
+        let epoch = generation, ticket = snapshotTicket
         controlQueue.async { [weak self] in
             guard let self else { return }
             let result = Result { try self.control.snapshot() }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                guard self.snapshotTicket == ticket else { return }
                 self.readingSnapshot = false
                 guard !self.recovering, self.generation == epoch else { return }
                 switch result {
@@ -352,10 +394,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func applySnapshot(_ snapshot: HappSnapshot) {
         if subscription != snapshot.subscription { store.log("Выбрана подписка: \(snapshot.subscription)") }
         if selected != snapshot.selected || subscription != snapshot.subscription {
+            if selected != nil && snapshot.selected != nil {
+                manualUntil = Date().addingTimeInterval(120)
+            }
+            insights.resetTrend(); reserve = nil
             generation += 1; probeLease = nil; probing = false; health = nil; healthAt = nil; probeFailures = 0; lastProbe = .distantPast
             if let name = snapshot.selected { store.log("Выбран сервер: \(name)") }
         }
         subscription = snapshot.subscription; selected = snapshot.selected; serverSnapshot = snapshot.servers; snapshotFresh = true
+        prepareReserve()
         if lastSnapshotFailure != nil {
             DiagnosticLog.shared.record("happ.access.restored", fields: ["candidate_count": String(snapshot.servers.count)])
             lastSnapshotFailure = nil
@@ -383,10 +430,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
                 if result.verified {
+                    let country = self.snapshotFresh ? self.selected.flatMap { name in self.subscription.flatMap { effectiveCountry(name, subscription: $0, preferences: self.store.preferences) } } : nil
+                    self.insights.observe(result.healthy ? result.milliseconds : nil, country: country, scope: self.networkObserver.scope, recovering: self.recovering)
+                    if self.insights.degrading { self.prepareReserve() }
                     DiagnosticLog.shared.record("probe.accepted", operation: probeID, fields: ["healthy": String(result.healthy), "latency_ms": String(result.milliseconds ?? 0)])
                     if let sub = self.subscription, let name = self.selected,
                        self.snapshotFresh, let server = self.serverSnapshot.first(where: { $0.name == name }) {
                         self.recent.record(scope: self.networkObserver.scope, sub: sub, server: server, latency: result.healthy ? result.milliseconds : nil)
+                        if self.item != nil { self.recent.persist(self.store.defaults) }
                     }
                 }
                 let previous = self.health?.healthy
@@ -417,8 +468,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
-    private func beginRecovery(manual: Bool, optimize: Bool = false) {
+    private func prepareReserve() {
+        guard let sub = subscription, snapshotFresh else { reserve = nil; return }
+        let choices = serverSnapshot.filter { $0.name != selected && serverAllowed($0.name, subscription: sub, preferences: store.preferences) }
+        let knownCountry = choices.contains { effectiveCountry($0.name, subscription: sub, preferences: store.preferences) != nil }
+        let allowed = choices.filter { !knownCountry || effectiveCountry($0.name, subscription: sub, preferences: store.preferences) != nil }
+        reserve = rankedServers(samples: [allowed], subscription: sub, preferences: decisionPreferences,
+                                penalties: recent.penalties(scope: networkObserver.scope, sub: sub)).first
+    }
+    private func beginRecovery(manual: Bool, optimize: Bool = false, target: (String,String)? = nil) {
         guard !recovering && !store.preferences.paused() else { return }
+        guard networkObserver.hasLink else { message = "Нет сети"; rebuildMenu(); return }
+        requestedServer = target; recoveryOrigin = subscription
         scheduleTick(soon: true)
         phase = .preparing; generation += 1; probeLease = nil; probing = false; recoveryStarted = Date(); recoveryDeadline = Date().addingTimeInterval(210)
         operationID = UUID().uuidString; recoveryPermit.set(operationID); candidateAttempt = 0; candidateIDs.removeAll()
@@ -430,9 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         message = "Подготовка списка серверов…"
         store.log(manual ? "Запущен ручной подбор сервера" : "Запущено автовосстановление")
         if !AXIsProcessTrusted() { finishRecovery("Нужен доступ для управления Happ", success: false); return }
-        // Reveal only for actual recovery, never while opening the status menu.
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Happ.app"), configuration: NSWorkspace.OpenConfiguration())
-        controlQueue.async { [weak self] in try? self?.control.revealMainWindow() }
+        if !snapshotFresh { openHapp() }
         rebuildMenu()
     }
     private func startMeasurement(target: String? = nil) {
@@ -507,17 +566,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if phase == .connecting && elapsed < 15 { return }
                 throw error
             }
+            if let recoveryOrigin, recoveryOrigin != snapshot.subscription {
+                cancelRecovery("Подписка изменена в Happ; автовыбор остановлен"); return
+            }
+            if phase == .measuring || phase == .preparing, let originalServer, let current = snapshot.selected, originalServer != current {
+                manualUntil = Date().addingTimeInterval(120)
+                cancelRecovery("Выбор сервера изменён в Happ; восстановление остановлено"); return
+            }
             switch phase {
             case .idle: return
             case .preparing:
                 recoverySubscription = snapshot.subscription; subscription = snapshot.subscription
                 selected = snapshot.selected; serverSnapshot = snapshot.servers; snapshotFresh = true
+                if let target = requestedServer {
+                    guard snapshot.subscription == target.0, let matches = snapshot.servers.first(where: { $0.name == target.1 }),
+                          serverAllowed(matches.name, subscription: target.0, preferences: store.preferences) else {
+                        throw ControlError.message("Сервер исключён настройками выбора")
+                    }
+                    fastPath = false; queue = [matches]; try selectNextServer(); return
+                }
+                prepareReserve()
                 if fastPath {
                     queue = recent.shortlist(scope: networkObserver.scope, snapshot: snapshot, preferences: store.preferences, skip: vpn.connected ? selected : nil)
+                    if let reserve, !queue.contains(where: { $0.name == reserve.name }) {
+                        let country = effectiveCountry(reserve.name, subscription: snapshot.subscription, preferences: store.preferences)
+                        if country != nil || !snapshot.servers.contains(where: { serverAllowed($0.name, subscription: snapshot.subscription, preferences: store.preferences) && effectiveCountry($0.name, subscription: snapshot.subscription, preferences: store.preferences) != nil }) {
+                            queue.append(reserve)
+                        }
+                    }
                     if !queue.isEmpty { try selectNextServer(); return }
                 }
                 fastPath = false
-                startMeasurement()
+                originalServer = snapshot.selected; startMeasurement()
             case .measuring:
                 if snapshot.testing { sawMeasurement = true }
                 let results = snapshot.candidates
@@ -536,7 +616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         samples = [results]
                         // Only refine a close manual contest. Outage recovery should never wait for this.
                         if manualOptimization && wasHealthyBeforeRecovery && !fastPath, let sub = recoverySubscription {
-                            let leaders = rankedServers(samples: samples, subscription: sub, preferences: store.preferences, penalties: recent.penalties(scope: networkObserver.scope, sub: sub))
+                            let leaders = rankedServers(samples: samples, subscription: sub, preferences: decisionPreferences, penalties: recent.penalties(scope: networkObserver.scope, sub: sub))
                             if leaders.count > 1, abs(leaders[0].ping - leaders[1].ping) <= 20,
                                (effectiveCountry(leaders[0].name, subscription: sub, preferences: store.preferences) != nil) ==
                                (effectiveCountry(leaders[1].name, subscription: sub, preferences: store.preferences) != nil) {
@@ -550,7 +630,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     throw ControlError.message("Не удалось подтвердить завершение свежего замера пинга")
                 }
             case .connecting:
-                if let name = snapshot.selected, name != candidate?.name { throw ControlError.message("Выбор сервера изменён в Happ; восстановление остановлено") }
+                if let name = snapshot.selected, name != candidate?.name {
+                    manualUntil = Date().addingTimeInterval(120)
+                    cancelRecovery("Выбор сервера изменён в Happ; восстановление остановлено"); return
+                }
                 if let server = candidate, let sub = recoverySubscription, !serverAllowed(server.name, subscription: sub, preferences: store.preferences) {
                     throw ControlError.message("Сервер больше не разрешён настройками выбора")
                 }
@@ -573,7 +656,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func chooseMeasuredServer() throws {
         guard let sub = recoverySubscription else { throw ControlError.message("Подписка не определена") }
-        queue = rankedServers(samples: samples, subscription: sub, preferences: store.preferences, penalties: recent.penalties(scope: networkObserver.scope, sub: sub))
+        queue = rankedServers(samples: samples, subscription: sub, preferences: decisionPreferences, penalties: recent.penalties(scope: networkObserver.scope, sub: sub))
         for server in serverSnapshot {
             let id = UUID().uuidString; candidateIDs[server.name] = id
             let responses = samples.filter { $0.contains(where: { $0.name == server.name }) }.count
@@ -608,6 +691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DiagnosticLog.shared.record("recovery.candidate.selected", operation: operationID, fields: ["candidate_id": candidateIDs[server.name] ?? "unknown", "attempt": String(candidateAttempt), "latency_ms": String(server.ping)])
             message = "Подключаюсь к \(server.name)…"
             store.log(message)
+            let priorSelection = selected
             selected = server.name; recoveryControlBusy = true
             let operation = operationID
             let preferences = store.preferences
@@ -615,19 +699,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 let result = Result {
                     guard self.recoveryPermit.accepts(operation) else { throw ControlError.message("Восстановление отменено пользователем") }
+                    if let priorSelection, let active = try self.control.selectedServerName(), active != priorSelection && active != server.name {
+                        throw ControlError.message("Выбор сервера изменён в Happ; восстановление остановлено")
+                    }
                     try self.control.select(server, preferences: preferences) { self.recoveryPermit.accepts(operation) }
                 }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.operationID == operation else { return }
                     self.recoveryControlBusy = false; self.attemptStarted = Date()
-                    if case .failure(let error) = result { self.failCandidate(error.localizedDescription) }
+                    if case .failure(let error) = result {
+                        self.selected = priorSelection
+                        if error.localizedDescription.contains("изменён в Happ") || error.localizedDescription.contains("Подписка") {
+                            self.manualUntil = Date().addingTimeInterval(120)
+                            self.cancelRecovery(error.localizedDescription)
+                        } else { self.failCandidate(error.localizedDescription) }
+                    }
                     self.rebuildMenu()
                 }
             }
             return
         }
         if fastPath {
-            fastPath = false; candidate = nil; recoveryDeadline = Date().addingTimeInterval(140)
+            originalServer = selected; fastPath = false; candidate = nil; recoveryDeadline = Date().addingTimeInterval(140)
             startMeasurement(); return
         }
         throw ControlError.message("Разрешённые серверы проверены, восстановить VPN не удалось")
@@ -651,6 +744,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func finishRecovery(_ result: String, success: Bool) {
         DiagnosticLog.shared.record("recovery.finished", level: success ? "info" : "error", operation: operationID, fields: ["healthy": String(success), "duration_ms": String(Int(Date().timeIntervalSince(recoveryStarted) * 1000)), "reason": diagnosticReason(result)])
         operationID = nil; recoveryPermit.set(nil)
+        if success && !manualOptimization { insights.restored() }
+        if success { prepareReserve() }
+        if success && requestedServer != nil { manualUntil = Date().addingTimeInterval(120) }
         if success, let server = candidate, let sub = recoverySubscription { store.outcome(subscription: sub, server: server.name, success: true) }
         recoveryControlBusy = false
         controlQueue.async { [weak self] in self?.control.endRecovery() }; phase = .idle; message = result
@@ -662,6 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func preferencesChanged() {
         DiagnosticLog.shared.record("preferences.changed", fields: ["automatic": String(store.preferences.automatic)])
+        prepareReserve()
         if recovering { cancelRecovery("Настройки изменены; подбор остановлен") }
         nextRecovery = Date().addingTimeInterval(8)
         store.log("Настройки выбора обновлены"); rebuildMenu()
@@ -707,7 +804,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return "Happ: статус неизвестен"
     }
     private var menuTracking = false
-    func menuWillOpen(_ menu: NSMenu) { guard menu === self.menu else { return }; menuTracking = true; scheduleTick(soon: true); rebuildMenu(); lastStatusPoll = .distantPast; readSnapshot() }
+    func menuWillOpen(_ menu: NSMenu) { if menu === serverList || menu === favoritesList { fillServers(menu); return }; guard menu === self.menu else { return }; menuTracking = true; scheduleTick(soon: true); rebuildMenu(); lastStatusPoll = .distantPast; readSnapshot() }
     func menuDidClose(_ menu: NSMenu) { if menu === self.menu { menuTracking = false; rebuildMenu() } }
     private func label(_ text: String) {
         menu.addItem(informationRow(text))
@@ -771,11 +868,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let detail = stage > 0 ? "\(stage)/4   " + self.shortDiagnosis() : L(self.shortDiagnosis())
             let server = self.selected ?? L("не определён")
             let latency = ok && !paused ? self.health?.milliseconds.map { "HTTPS  \($0) ms" } ?? "" : ""
+            if header.trend.values != self.insights.samples { header.trend.values = self.insights.samples }
+            header.trend.isHidden = self.insights.samples.isEmpty || paused
+            let quality = self.insights.report(1).all
+            let score = quality.count > 0 ? "   ·   " + String(quality.percent) + "%" : ""
             header.update(title: title, detail: detail, server: L("Сервер: " + server), latency: latency,
-                          timing: timing, color: color, icon: icon, stage: stage)
+                          timing: timing + score, color: color, icon: icon, stage: stage)
         }
         menu.addItem(.separator())
         liveAction({ "Исправить подключение" }, selector: #selector(repairNow), enabled: { [unowned self] in !self.recovering && !self.repairRequested }, visible: { [unowned self] in !self.store.preferences.paused() })
+        addServerMenus()
         liveAction({ "Проверить и подобрать сервер" }, selector: #selector(recoverNow), enabled: { [unowned self] in !self.recovering && !self.store.preferences.paused() && !self.repairRequested })
         liveAction({ "Возобновить VPN" }, selector: #selector(resumeVPN), visible: { [unowned self] in self.store.preferences.paused() })
         liveAction({ "Отменить восстановление" }, selector: #selector(cancelRecoveryByUser), visible: { [unowned self] in self.recovering })
@@ -812,6 +914,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let login = action("Запускать при входе", #selector(toggleLogin), parent: checksMenu); login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         liveMenuUpdates.append { [weak login] in login?.state = SMAppService.mainApp.status == .enabled ? .on : .off }
         menu.addItem(.separator()); action("Завершить Happ Monitor", #selector(quit))
+        utilities(checksMenu)
         let icons: [Selector: String] = [
             #selector(repairNow): "wrench.and.screwdriver", #selector(recoverNow): "arrow.left.arrow.right",
             #selector(resumeVPN): "play", #selector(cancelRecoveryByUser): "xmark.circle",
@@ -847,12 +950,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func shortDiagnosis() -> String {
         if store.preferences.paused(), let pauseDisconnectError { return pauseDisconnectError }
         if store.preferences.paused() { return "Мониторинг на паузе. Нажмите «Возобновить»." }
+        if !networkObserver.hasLink { return "Нет сети" }
         if recovering { return L(message) + " · " + String(max(0, Int(Date().timeIntervalSince(recoveryStarted)))) + " s" }
         if repairRequested { return "Проверяю службу и соединение…" }
         if probing { return "Проверка трафика через выбранный сервер…" }
+        if insights.degrading && health?.healthy == true { return "Задержка растёт" }
         if vpn.connected && health?.healthy == true && healthAt.map({ Date().timeIntervalSince($0) < 45 }) == true {
             return snapshotFresh ? "Связь работает. Дополнительная проверка не нужна." : "Связь работает. Для автовыбора откройте окно Happ."
         }
+        if Date() < manualUntil { return "Сохранён ручной выбор" }
         if !AXIsProcessTrusted() { return "Разрешите управление Happ в настройках macOS." }
         if Date() < nextRecovery && (vpn.status == "Disconnected" || probeFailures > 0) {
             return "Повторная попытка через \(max(1, Int(nextRecovery.timeIntervalSinceNow))) с"
@@ -870,6 +976,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAutomatic() { store.preferences.automatic.toggle(); store.save(); if recovering && !store.preferences.automatic { cancelRecovery("Автовосстановление выключено") }; rebuildMenu() }
     @objc private func pauseVPN(_ sender: NSMenuItem) {
         repairRequested = false
+        insights.resetTrend()
         if recovering { cancelRecovery("VPN отключён вручную") }
         pauseDisconnectError = nil
         store.preferences.manualPause = sender.tag == -1
@@ -887,7 +994,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func resumeVPN() {
         scheduleTick(soon: true)
-        store.preferences.manualPause = false; store.preferences.pauseUntil = nil; store.preferences.automatic = true; store.save()
+        store.preferences.manualPause = false; store.preferences.pauseUntil = nil; store.save()
         pauseDisconnectError = nil
         DiagnosticLog.shared.record("pause.resumed", fields: ["paused": "false"])
         nextRecovery = .distantPast; lastProbe = .distantPast; store.log("VPN возобновлён пользователем")
@@ -989,6 +1096,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         check(controller.shortDiagnosis() == "Связь работает. Дополнительная проверка не нужна.", "plain-language diagnosis after repair")
         controller.networkSettlingUntil = Date().addingTimeInterval(8)
         check(!automaticRecoveryReady(connected: true, failures: 2, connectedSince: Date().addingTimeInterval(-100), settlingUntil: controller.networkSettlingUntil, nextAttempt: .distantPast), "new network cannot immediately trigger switching")
+        controller.store.preferences.automatic = false
+        controller.store.preferences.manualPause = true
+        controller.resumeVPN()
+        check(!controller.store.preferences.automatic, "resume preserves disabled recovery")
+        controller.serverSnapshot = [ServerCandidate(name:"Finland",ping:78), ServerCandidate(name:"Russia",ping:5), ServerCandidate(name:"Auto",ping:1)]
+        controller.subscription = "test"; controller.selected = "Germany"
+        controller.store.preferences.rules[MonitorPreferences.key("test","Finland")] = ServerRule(favorite:true)
+        controller.prepareReserve()
+        check(controller.reserve?.name == "Finland", "reserve respects exclusions and countries")
+        let allMenu = controller.serverList!, favMenu = controller.favoritesList!
+        controller.fillServers(allMenu); controller.fillServers(favMenu)
+        check(allMenu.items.count == 3 && allMenu.items.first(where: { $0.title.hasPrefix("Russia") })?.isEnabled == false, "excluded item disabled")
+        check(favMenu.items.count == 1 && favMenu.items[0].title.hasPrefix("Finland"), "filtered favorites")
+        controller.lowBattery = true
+        check(controller.mode == .eco, "battery override")
+        controller.store.preferences.batterySaver = false
+        check(controller.mode == .stable, "battery opt out")
+        controller.applySnapshot(HappSnapshot(subscription:"test",selected:"Finland",servers:controller.serverSnapshot,candidates:[],testing:false))
+        check(controller.manualUntil > Date() && !controller.recoveryDue, "manual selection grace period")
         print("\(count) live menu checks passed")
     }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -999,3 +1125,140 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+
+extension AppDelegate {
+    private func submenu(_ title: String, _ symbol: String, parent: NSMenu? = nil) -> NSMenu {
+        let row = NSMenuItem(title: L(title), action:nil, keyEquivalent:"")
+        row.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
+        let child = NSMenu(); child.autoenablesItems = false; row.submenu = child
+        (parent ?? menu).addItem(row)
+        return child
+    }
+    private func addServerMenus() {
+        let all = submenu("Сменить сервер","globe")
+        let stars = submenu("Избранные","star")
+        all.delegate = self; stars.delegate = self
+        serverList = all; favoritesList = stars
+        let modes = submenu("Режим","slider.horizontal.3")
+        for (index,value) in MonitorMode.allCases.enumerated() {
+            let row = action(value.rawValue,#selector(selectMode(_:)),tag:index,parent:modes)
+            liveMenuUpdates.append { [unowned self, weak row] in row?.state = (self.store.preferences.mode ?? .stable) == value ? .on : .off }
+        }
+        modes.addItem(.separator())
+        let auto = action("Экономия при заряде до 20%",#selector(saver),parent:modes)
+        liveMenuUpdates.append { [unowned self, weak auto, weak modes] in
+            auto?.state = self.store.preferences.batterySaver == false ? .off : .on
+            modes?.supermenu?.items.first(where: { $0.submenu === modes })?.title = L("Режим") + " · " + L(self.mode.rawValue)
+        }
+    }
+    private func fillServers(_ parent: NSMenu) {
+        parent.removeAllItems()
+        guard let sub = subscription, !serverSnapshot.isEmpty else {
+            parent.addItem(informationRow("Для списка серверов откройте главное окно Happ."))
+            action("Открыть Happ",#selector(openHapp),parent:parent); return
+        }
+        let active = !recovering && !repairRequested && !store.preferences.paused() && networkObserver.hasLink
+        let p = store.preferences
+        let list = serverSnapshot.filter { server in
+            let key = MonitorPreferences.key(sub, server.name)
+            let country = effectiveCountry(server.name, subscription:sub, preferences:p)
+            return parent !== favoritesList || p.rules[key]?.favorite == true || country.map(p.favoriteCountries.contains) == true
+        }.sorted { ($0.ping > 0 ? $0.ping : Int.max) < ($1.ping > 0 ? $1.ping : Int.max) }
+        for server in list {
+            let name = server.name
+            let row = action("",#selector(switchTo(_:)),parent:parent)
+            row.title = name + (server.ping > 0 ? "   ·   \\(server.ping) ms" : "")
+            row.representedObject = [sub,name]
+            row.state = name == selected ? .on : .off
+            row.isEnabled = active && selected != name && serverAllowed(name,subscription:sub,preferences:p)
+            if reserve?.name == name { row.image = NSImage(systemSymbolName:"shield",accessibilityDescription:L("Резерв")); row.toolTip = L("Резерв") }
+        }
+        if list.isEmpty { action("Настройки стран и серверов…",#selector(openSettings),parent:parent) }
+    }
+    @objc private func switchTo(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2, pair[0] == subscription,
+              serverAllowed(pair[1],subscription:pair[0],preferences:store.preferences), !repairRequested else { return }
+        beginRecovery(manual:true, target:(pair[0],pair[1]))
+    }
+    @objc private func selectMode(_ row: NSMenuItem) {
+        store.preferences.mode = MonitorMode.allCases[row.tag]; store.save(); prepareReserve(); rebuildMenu()
+    }
+    @objc private func saver() {
+        store.preferences.batterySaver = store.preferences.batterySaver == false; store.save(); rebuildMenu()
+    }
+    private func utilities(_ parent: NSMenu) {
+        parent.addItem(.separator())
+        action("Мастер настройки",#selector(wizard),parent:parent)
+        action("Сохранить настройки…",#selector(saveConfig),parent:parent)
+        action("Загрузить настройки…",#selector(loadConfig),parent:parent)
+        action("Диагностический отчёт…",#selector(diagnosticFile),parent:parent)
+        let keys = action("Горячие клавиши",#selector(toggleKeys),parent:parent)
+        let updates = action("Проверять обновления ежедневно",#selector(toggleUpdates),parent:parent)
+        action("Проверить обновления…",#selector(checkUpdates),parent:parent)
+        liveMenuUpdates.append { [unowned self,weak keys,weak updates] in
+            keys?.state = self.store.preferences.shortcuts == true ? .on : .off
+            updates?.state = self.store.preferences.updates == false ? .off : .on
+        }
+    }
+    @objc private func checkUpdates() { updater.check(manual:true) }
+    @objc private func toggleUpdates() { store.preferences.updates = store.preferences.updates == false; store.save(); rebuildMenu() }
+    @objc private func toggleKeys() {
+        if store.preferences.shortcuts != true {
+            let text = "⌃⌥⌘H   " + L("Меню") + "\n⌃⌥⌘R   " + L("Исправить подключение") + "\n⌃⌥⌘S   " + L("Статистика")
+            guard dialog("Горячие клавиши",text,["Включить","Отмена"]) == 0 else { return }
+        }
+        store.preferences.shortcuts = store.preferences.shortcuts != true
+        configureKeys(); store.save(); rebuildMenu()
+    }
+    private func configureKeys() {
+        shortcuts.run = { [weak self] key in
+            guard let self else { return }
+            if key == 0 { self.item.button?.performClick(nil) }
+            if key == 1 && !self.store.preferences.paused() { self.repairNow() }
+            if key == 2 { self.openStatistics() }
+        }
+        if !shortcuts.enable(store.preferences.shortcuts == true) {
+            store.preferences.shortcuts = false; store.save(); dialog("Комбинация занята")
+        }
+    }
+    @objc private func wizard() {
+        let first = dialog("Happ Monitor 4.0", "1/3    " + L("Откройте Happ и выберите сервер"), ["Открыть Happ","Далее","Отмена"])
+        if first == 2 { return }
+        if first == 0 { openHapp() }
+        let access = AXIsProcessTrusted()
+        let step = dialog("Мастер настройки", "2/3    " + L(access ? "Доступ к управлению: разрешён" : "Разрешите управление Happ в настройках macOS."), access ? ["Далее","Отмена"] : ["Разрешить управление Happ…","Далее","Отмена"])
+        if access && step != 0 || !access && step == 2 { return }
+        if !access && step == 0 { requestAccessibility() }
+        let choice = dialog("Режим", "3/3    " + L("Выберите режим работы"),MonitorMode.allCases.map(\.rawValue) + ["Отмена"])
+        if MonitorMode.allCases.indices.contains(choice) { store.preferences.mode = MonitorMode.allCases[choice]; store.save(); rebuildMenu() }
+    }
+    @objc private func saveConfig() {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "Happ-Monitor-settings.json"
+        panel.message = L("Файл содержит имена подписок и серверов")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try JSONEncoder().encode(PortableSettings(store.preferences)).write(to:url,options:.atomic) }
+        catch { dialog("Ошибка",error.localizedDescription) }
+    }
+    @objc private func loadConfig() {
+        let panel = NSOpenPanel(); panel.allowsMultipleSelection = false; panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf:url,options:.mappedIfSafe)
+            let (preferences,language) = try PortableSettings.parse(data,current:store.preferences)
+            guard dialog("Заменить настройки?",url.lastPathComponent,["Загрузить","Отмена"]) == 0 else { return }
+            store.preferences = preferences; UIStrings.preference = language
+            store.save(); configureKeys(); preferencesChanged(); openSettings()
+        } catch { dialog("Ошибка",error.localizedDescription) }
+    }
+    @objc private func diagnosticFile() {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "Happ-Monitor-report.txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let header = "Happ Monitor 4.0\n" + L(mode.rawValue) + "\n" + L(summary()) + "\n"
+        DispatchQueue.global(qos:.utility).async {
+            let events = DiagnosticLog.shared
+            let text = header + DailyStats(events.snapshot()).summary + "\n\n" + events.report(errorsOnly:true)
+            do { try text.write(to:url,atomically:true,encoding:.utf8) }
+            catch { DispatchQueue.main.async { dialog("Ошибка",error.localizedDescription) } }
+        }
+    }
+}

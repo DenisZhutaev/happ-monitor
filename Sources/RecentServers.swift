@@ -1,13 +1,13 @@
 import Foundation
 
-// Network identities and server names for fast reconnection stay in memory.
+// Persist only compact, expiring per-network summaries.
 struct RecentServers {
-    struct Sample {
+    struct Sample: Codable {
         let at: Date
         let ms: Int?
         let dropped: Bool
     }
-    struct Entry {
+    struct Entry: Codable {
         let server: ServerCandidate
         var samples: [Sample]
         var date: Date { samples.last(where: { $0.ms != nil })?.at ?? .distantPast }
@@ -30,6 +30,20 @@ struct RecentServers {
         }
     }
     private var networks: [UUID: [String: [Entry]]] = [:]
+    func persist(_ defaults: UserDefaults = .standard) {
+        let compact = networks.mapValues { subscriptions in subscriptions.mapValues { entries in
+            entries.map { Entry(server: $0.server, samples: Array($0.samples.suffix(30))) }
+        }}
+        if let bytes = try? JSONEncoder().encode(compact) { defaults.set(bytes, forKey: "recent4") }
+    }
+    static func restore(_ defaults: UserDefaults = .standard) -> RecentServers {
+        var memory = RecentServers()
+        if let data = defaults.data(forKey: "recent4"), let value = try? JSONDecoder().decode([UUID:[String:[Entry]]].self, from: data) {
+            memory.networks = value
+            memory.prune()
+        }
+        return memory
+    }
     mutating func record(scope: UUID, sub: String, server: ServerCandidate, latency: Int?, dropped: Bool = false, now: Date = Date()) {
         if networks[scope] == nil && networks.count >= 16 { networks.removeAll() }
         var entries = recent(scope: scope, sub: sub, now: now)
@@ -56,7 +70,7 @@ struct RecentServers {
         for scope in networks.keys {
             for sub in networks[scope]!.keys {
                 let fresh = recent(scope: scope, sub: sub)
-                networks[scope]?[sub] = fresh
+                if fresh.isEmpty { networks[scope]?.removeValue(forKey: sub) } else { networks[scope]?[sub] = fresh }
             }
         }
     }

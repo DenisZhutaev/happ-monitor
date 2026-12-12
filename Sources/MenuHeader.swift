@@ -7,16 +7,18 @@ final class MenuHeader: NSView {
     let server = NSTextField(labelWithString: "")
     let latency = NSTextField(labelWithString: "")
     let timing = NSTextField(labelWithString: "")
+    let trend = LatencyChart()
     private var lastIcon = ""
     private let symbol = NSImageView()
     private var segments: [NSView] = []
     private let rtl = UIStrings.rtl
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 402, height: 119))
+        super.init(frame: NSRect(x: 0, y: 0, width: 402, height: 153))
         func place(_ child: NSView, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
             child.frame = NSRect(x: rtl ? bounds.width - x - width : x, y: y, width: width, height: height)
             addSubview(child)
         }
+        place(trend, 18, 116, 366, 34)
         place(symbol, 17, 91, 19, 19)
         place(title, 43, 89, 342, 22)
         place(detail, 18, 49, 366, 37)

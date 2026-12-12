@@ -93,5 +93,35 @@ func runStabilityTests() -> Int {
     check(nextDay.count == 1 && nextDay.first?.drops == 0 && nextDay.first?.successes == 1, "expire individual samples of active server")
     for n in 1...8 { memory.record(scope: scope, sub: sub, server: ServerCandidate(name: "S" + String(n), ping: n), latency: n) }
     check(memory.recent(scope: scope, sub: sub).count == 5, "five entries per network and subscription")
+    let id = "HM4.Tests." + UUID().uuidString
+    let isolated = UserDefaults(suiteName:id)!
+    defer { isolated.removePersistentDomain(forName:id) }
+    memory.persist(isolated)
+    check(RecentServers.restore(isolated).recent(scope:scope,sub:sub).count == 5, "restart remembers last servers")
+    let insight = Insights(isolated)
+    for x in [80,81,75,82,90,600,650,700] { insight.observe(x,country:"FI",scope:scope,recovering:false) }
+    check(insight.degrading && insight.report(24).warnings == 1, "sustained latency warning")
+    insight.observe(nil,country:"FI",scope:scope,recovering:false)
+    insight.observe(74,country:"FI",scope:scope,recovering:false)
+    insight.restored()
+    let persisted = Insights(isolated)
+    let week = persisted.report(168)
+    check(week.transient == 1 && week.recovered == 1, "transient and restored counts separate")
+    check(week.countries["FI"]?.percent == 90 && week.networks.count == 1, "network and country aggregation")
+    check(persisted.series(1).count == 60 && persisted.series(24).count == 24 && persisted.series(168).count == 168, "time ranges")
+    check(persisted.days().count == 28, "four week calendar")
+    persisted.clear(); check(Insights(isolated).report(24).all.count == 0, "clear aggregates")
+    var old = MonitorPreferences(); old.automatic = false; old.manualPause = true
+    old.rules["test"] = ServerRule(favorite:true)
+    let bytes = try! JSONEncoder().encode(old)
+    check((try? JSONDecoder().decode(MonitorPreferences.self,from:bytes))?.automatic == false, "3.5 migration preserves choices")
+    let exported = try! JSONEncoder().encode(PortableSettings(old))
+    let imported = try! PortableSettings.parse(exported,current:normal).0
+    check(!imported.manualPause && !imported.automatic && imported.rules["test"]?.favorite == true, "portable choices exclude pause")
+    check((try? PortableSettings.parse(Data("{}".utf8),current:normal)) == nil, "invalid config rejected")
+    check(ReleaseCheck.components("v4.0.1") == [4,0,1] && ReleaseCheck.components("4.0") == [4,0,0], "version normalization")
+    check(ReleaseCheck.components("v4.0.0-rc") == nil && ReleaseCheck.components("../4") == nil, "reject malformed tags")
+    check(HappLabels.matches("Select server","Выбрать сервер") && !HappLabels.matches("Delete","Выбрать сервер"), "Happ labels")
+    check(race.done, "losing probe can abort")
     return count
 }

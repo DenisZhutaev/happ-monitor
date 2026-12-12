@@ -12,6 +12,10 @@ struct ServerRecord: Codable {
     var blockedUntil: Date? = nil
 }
 struct MonitorPreferences: Codable {
+    var mode: MonitorMode?
+    var batterySaver: Bool?
+    var updates: Bool?
+    var shortcuts: Bool?
     var automatic = true
     var manualPause = false
     var pauseUntil: Date? = nil
@@ -41,7 +45,7 @@ final class MonitorStore {
         history = defaults.data(forKey: "history.v2").flatMap { try? JSONDecoder().decode([HistoryEntry].self, from: $0) } ?? []
         pruneHistory()
     }
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     func save() { if let data = try? JSONEncoder().encode(preferences) { defaults.set(data, forKey: "preferences.v2") } }
     func pruneHistory(now: Date = Date()) {
         let oldCount = history.count
@@ -137,6 +141,7 @@ func rankedServers(samples: [[ServerCandidate]], subscription: String, preferenc
         let rate = Double(record.failures) / Double(max(1, record.successes + record.failures))
         let country = effectiveCountry(server.name, subscription: subscription, preferences: preferences)
         let favorite = preferences.rules[key]?.favorite == true || country.map { preferences.favoriteCountries.contains($0) } == true
+        if preferences.mode == .speed { return Double(server.ping) * (favorite ? 0.8 : 1) }
         return Double(server.ping) * (1 + rate * 2) * (favorite ? 0.8 : 1) * (penalties[server.name] ?? 1)
     }
     return candidates.sorted {
@@ -243,7 +248,7 @@ final class TunnelProbe {
         let race = ProbeRace()
         func launch(_ index: Int) {
             DispatchQueue.global(qos: .utility).async {
-                race.complete(request(index, interface: interface, address: address, operation: operation))
+                race.complete(request(index, interface: interface, address: address, operation: operation, race: race))
             }
         }
         launch(0)
@@ -252,11 +257,16 @@ final class TunnelProbe {
         if let result = race.wait(until: .now() + 9, count: 2) { return result }
         return ProbeResult(healthy: false, verified: true, milliseconds: nil, message: "Контрольные HTTPS-запросы через туннель не прошли")
     }
-    private static func request(_ index: Int, interface: String, address: String, operation: String?) -> ProbeResult? {
+    private static func request(_ index: Int, interface: String, address: String, operation: String?, race: ProbeRace) -> ProbeResult? {
             let url = endpoints[index]
             let started = Date()
             var status = 0, elapsed = 0.0, matched: Int32 = 0
-            let code = hm_request(url, "if!" + interface, address, &status, &elapsed, &matched)
+            guard !race.done else { return nil }
+            let code = hm_request(url, "if!" + interface, address, &status, &elapsed, &matched, { context in
+                guard let context else { return 1 }
+                return Unmanaged<ProbeRace>.fromOpaque(context).takeUnretainedValue().done ? 1 : 0
+            }, Unmanaged.passUnretained(race).toOpaque())
+            if code == 42 && race.done { return nil }
             let passed = validResponse(code: code, status: status, matched: matched == 1, elapsed: elapsed)
             DiagnosticLog.shared.record("probe.endpoint.finished", level: passed ? "info" : "error", operation: operation, fields: ["endpoint": String(index + 1), "error_code": String(code), "http_status": String(format: "%03d", status), "duration_ms": String(Int(Date().timeIntervalSince(started) * 1000)), "healthy": String(passed)])
             guard passed else { return nil }
@@ -271,6 +281,7 @@ final class ProbeRace {
     private let lock = NSLock()
     private let signal = DispatchSemaphore(value: 0)
     private var winner: ProbeResult?
+    var done: Bool { lock.lock(); defer { lock.unlock() }; return winner != nil }
     private var finished = 0
     func complete(_ result: ProbeResult?) {
         lock.lock()

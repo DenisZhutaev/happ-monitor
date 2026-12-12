@@ -8,6 +8,7 @@ func runUISelfTests() {
     let defaults = UserDefaults(suiteName: suite)!
     let store = MonitorStore(defaults: defaults)
     let settings = SettingsWindow(store: store)
+    settings.insights = Insights(defaults)
     defer { defaults.removePersistentDomain(forName: suite); UIStrings.overrideLanguage = nil }
     var count = 0
     func check(_ value: Bool, _ message: String) { count += 1; if !value { fputs("FAIL UI: \(message)\n", stderr); exit(1) } }
@@ -35,6 +36,14 @@ func runUISelfTests() {
                 let pause = views.compactMap { $0 as? NSButton }.first { $0.title == L("Пауза 15 мин") }!
                 let resume = views.compactMap { $0 as? NSButton }.first { $0.title == L("Возобновить") }!
                 check(code == "ar" ? pause.frame.minX > resume.frame.minX : pause.frame.minX < resume.frame.minX, "pause row mirrors for RTL")
+            }
+            if source == "Статистика" {
+                let picker = views.compactMap { $0 as? NSSegmentedControl }.first!
+                check(picker.segmentCount == 4, "analytics periods")
+                for i in [1,2,3,0] {
+                    picker.selectedSegment = i; picker.sendAction(picker.action, to:picker.target)
+                    check(picker.selectedSegment == i, "select period")
+                }
             }
             if source == "Серверы" {
                 check(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Demo subscription" }, "subscription unchanged \(code)")

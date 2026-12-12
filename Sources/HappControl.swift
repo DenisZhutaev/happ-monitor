@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-struct ServerCandidate {
+struct ServerCandidate: Codable {
     let name: String
     let ping: Int
 }
@@ -36,6 +36,25 @@ func parseCandidate(_ description: String) -> ServerCandidate? {
 enum ControlError: LocalizedError {
     case message(String)
     var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
+}
+enum HappLabels {
+    static let names: [String: Set<String>] = {
+        var labels = ["Выбрать сервер": Set(["Select server", "selectServer"]), "Измерить пинг всех серверов": Set(["Ping all servers"]), "Измерить пинг сервера": Set(["Measure Server Ping"]), "Тест пинга": Set(["Ping checking"])]
+        let keys = ["Выбрать сервер":"selectServer","Измерить пинг всех серверов":"pingAllServers","Измерить пинг сервера":"measureServerPing","Тест пинга":"mainVpnButtonPingCheckingText"]
+        if let app = Bundle(path: "/Applications/Happ.app") {
+            for locale in app.localizations {
+                guard let path = app.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: locale),
+                      let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                      let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String:String] else { continue }
+                for (title,key) in keys { if let value = values[key], !value.isEmpty { labels[title]?.insert(value) } }
+            }
+        }
+        return labels
+    }()
+    static func matches(_ value: String?, _ key: String) -> Bool {
+        guard let value else { return false }
+        return value == key || names[key]?.contains(value) == true
+    }
 }
 final class HappControl {
     private var lastSubscriptionName: String?
@@ -108,7 +127,7 @@ final class HappControl {
         for action in actions as? [String] ?? [] {
             var description: CFString?
             AXUIElementCopyActionDescription(element, action as CFString, &description)
-            if description as String? == "Выбрать сервер" {
+            if HappLabels.matches(description as String?, "Выбрать сервер") {
                 return text(element).components(separatedBy: ",")[0].trimmingCharacters(in: .whitespaces)
             }
         }
@@ -128,7 +147,7 @@ final class HappControl {
         let selected = nodes.first(where: isSelectedServer).map { text($0).components(separatedBy: ",")[0].trimmingCharacters(in: .whitespaces) }
         return HappSnapshot(subscription: name(subscription), selected: selected, servers: servers,
                             candidates: eligibleCandidates(nodes.compactMap { parseCandidate(text($0)) }),
-                            testing: elements.contains { text($0) == "Тест пинга" })
+                            testing: elements.contains { HappLabels.matches(text($0), "Тест пинга") })
     }
     func revealMainWindow() throws {
         let app = try root()
@@ -148,7 +167,7 @@ final class HappControl {
         for name in names as? [String] ?? [] {
             var description: CFString?
             AXUIElementCopyActionDescription(element, name as CFString, &description)
-            if name == title || (description as String?) == title {
+            if name == title || HappLabels.matches(description as String?, title) {
                 guard AXUIElementPerformAction(element, name as CFString) == .success else { throw ControlError.message("Happ не выполнил: \(title)") }
                 return
             }
@@ -180,7 +199,7 @@ final class HappControl {
             let selectable = (actions as? [String] ?? []).contains { action in
                 var description: CFString?
                 AXUIElementCopyActionDescription(element, action as CFString, &description)
-                return description as String? == "Выбрать сервер"
+                return HappLabels.matches(description as String?, "Выбрать сервер")
             }
             guard selectable else { return nil }
             let description = text(element)
@@ -189,7 +208,7 @@ final class HappControl {
             return parseCandidate(description) ?? ServerCandidate(name: name, ping: -1)
         }
     }
-    func testing() throws -> Bool { all(try root()).contains { text($0) == "Тест пинга" } }
+    func testing() throws -> Bool { all(try root()).contains { HappLabels.matches(text($0), "Тест пинга") } }
     func select(_ candidate: ServerCandidate, preferences: MonitorPreferences, permitted: () -> Bool = { true }) throws {
         guard serverAllowed(candidate.name, subscription: try subscriptionName(), preferences: preferences) else { throw ControlError.message("Сервер исключён настройками выбора") }
         let matches = all(try subscription()).filter { selectableName($0) == candidate.name }

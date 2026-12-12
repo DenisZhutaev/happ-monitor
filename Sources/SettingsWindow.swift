@@ -91,7 +91,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         window.contentView?.addSubview(tabs)
         let general = TopOriginView(frame: NSRect(x: 0, y: 0, width: 750, height: 470))
         general.addSubview(label("Зелёный: трафик через VPN проходит. Жёлтый: проверка ещё не завершена или контрольные запросы не проходят. Красный: VPN отключён.", y: 14))
-        general.addSubview(label("Проверка выполняется каждые 20 секунд запросами к Google или Cloudflare. Названия серверов и данные подписки им не передаются.", y: 64))
+        general.addSubview(label("Режим определяет интервал проверок HTTPS.", y: 64))
         general.addSubview(checkbox("Автовосстановление", checked: store.preferences.automatic, x: 12, y: 116, width: 400) { [weak self] value in self?.store.preferences.automatic = value; self?.changed() })
         let failureControl = checkbox("Уведомлять, если восстановить VPN не удалось", checked: store.preferences.notifications, x: 12, y: 154, width: 600) { [weak self] value in
             self?.store.preferences.notifications = value; self?.successNotificationControl?.isEnabled = value
@@ -345,6 +345,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
     }
 
 
+    var insights: Insights?
     var bestServers: (() -> [String])?
     var clearRecent: (() -> Void)?
     private weak var metrics: NSTextField?
@@ -355,6 +356,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         show(subscription: subscription, servers: servers)
         tabs.selectTabViewItem(withIdentifier: "Статистика")
     }
+    private weak var period: NSSegmentedControl?
+    private weak var alternate: NSView?
+    private weak var dayView: NSView?
+    private weak var trend: LatencyChart?
+    private weak var calendar: ActivityView?
+    private weak var totals: NSTextField?
+    private weak var countryList: NSTextField?
+    private weak var networkList: NSTextField?
     private func addStatisticsTab() {
         let view = TopOriginView(frame: NSRect(x: 0, y: 0, width: 750, height: 470))
         func heading(_ title: String, _ y: CGFloat) {
@@ -368,13 +377,29 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         heading("Задержка HTTPS · последние 100 проверок", 118)
         let graph = LatencyChart(frame: NSRect(x: 20, y: 150, width: 700, height: 95))
         view.addSubview(graph); chart = graph
-        heading("Лучшие серверы в этой сети · текущий сеанс", 260)
+        heading("Серверы текущей сети", 260)
         let best = label("", x: 20, y: 287)
         best.frame.size.height = 83; view.addSubview(best); ranking = best
         heading("Последние ошибки", 378)
         let errors = label("", x: 20, y: 405)
         errors.frame.size.height = 56; view.addSubview(errors); failures = errors
-        addTab("Статистика", view)
+        let host = TopOriginView(frame:view.frame)
+        let picker = NSSegmentedControl(labels:["Сводка","Час","Сутки","Неделя"].map(L), trackingMode:.selectOne,target:self,action:#selector(invoke(_:)))
+        picker.selectedSegment = 0; picker.frame = NSRect(x:20,y:2,width:700,height:32)
+        host.addSubview(picker); period = picker
+        callbacks[ObjectIdentifier(picker)] = { [weak self] in self?.refreshStatistics() }
+        view.frame.origin.y = 34; host.addSubview(view); dayView = view
+        let more = TopOriginView(frame: view.frame); host.addSubview(more); alternate = more; more.isHidden = true
+        let summary = label("",x:20,y:8); summary.frame.size.height = 63; more.addSubview(summary); totals = summary
+        let line = LatencyChart(frame:NSRect(x:20,y:78,width:700,height:100)); more.addSubview(line); trend = line
+        more.addSubview(label("Страны",x:20,y:194,width:330))
+        more.addSubview(label("Сети",x:386,y:194,width:330))
+        let left = label("",x:20,y:218,width:340); left.frame.size.height = 115; more.addSubview(left); countryList = left
+        let right = label("",x:386,y:218,width:330); right.frame.size.height = 115; more.addSubview(right); networkList = right
+        more.addSubview(label("Стабильность за 28 дней",x:20,y:342))
+        let grid = ActivityView(frame:NSRect(x:20,y:370,width:700,height:28)); more.addSubview(grid); calendar = grid
+        more.addSubview(label("Серый цвет означает отсутствие данных",x:20,y:404))
+        addTab("Статистика", host)
     }
     func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         guard tabView === tabs else { return }
@@ -385,6 +410,31 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         }
     }
     private func refreshStatistics() {
+        let index = period?.selectedSegment ?? 0
+        alternate?.isHidden = index == 0; dayView?.isHidden = index != 0
+        if index > 0, let insights {
+            let span = [24,1,24,168][index]
+            let stats = insights.report(span)
+            let bucket = stats.all
+            let rate = bucket.count == 0 ? "—" : String(bucket.percent) + "%"
+            let observed = stats.observed ?? 0
+            let uptime = observed == 0 ? "—" : String(Int(Double(stats.confirmed ?? 0) * 100 / Double(observed))) + "%"
+            totals?.stringValue = L("Связь подтверждена") + " " + uptime + "    ·    " + L("Успешные проверки") + "  " + rate + "  ·  HTTPS  " + (bucket.good > 0 ? String(bucket.average) + " ms" : "—") +
+                "\n" + L("Автовосстановления") + "  " + String(stats.recovered) + "   ·   " + L("Без переключения") + "  " + String(stats.transient) +
+                "\n" + L("Рост задержки") + "  " + String(stats.warnings)
+            func lines(_ map: [String:QualityBucket], countries: Bool) -> String {
+                if map.isEmpty { return L("Событий пока нет.") }
+                return map.sorted { a,b in a.value.percent == b.value.percent ? a.value.average < b.value.average : a.value.percent > b.value.percent }.prefix(6).map { key, item in
+                    let name = countries ? (UIStrings.locale.localizedString(forRegionCode:key) ?? key) : "#" + key
+                    return name + "   " + String(item.percent) + "%   ·   " + (item.good > 0 ? String(item.average) + " ms" : "—")
+                }.joined(separator:"\n")
+            }
+            countryList?.stringValue = lines(stats.countries,countries:true)
+            networkList?.stringValue = lines(stats.networks,countries:false)
+            trend?.values = insights.series(span)
+            calendar?.days = insights.days()
+            return
+        }
         guard let metrics else { return }
         let names = bestServers?() ?? []
         ranking?.stringValue = names.isEmpty ? L("Событий пока нет.") : names.joined(separator: "\n")

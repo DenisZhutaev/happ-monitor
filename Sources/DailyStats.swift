@@ -55,17 +55,19 @@ final class LatencyChart: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
-        guard let peak = values.max() else {
+        guard let peak = values.max(), peak >= 0 else {
             (L("Событий пока нет.") as NSString).draw(at: NSPoint(x: 14, y: 40), withAttributes: [.foregroundColor: NSColor.secondaryLabelColor])
             return
         }
         ("\(peak) ms" as NSString).draw(at: NSPoint(x: 10, y: bounds.height - 22), withAttributes: [.foregroundColor: NSColor.secondaryLabelColor])
         let path = NSBezierPath()
+        var gap = true
         for (index, ms) in values.enumerated() {
+            if ms < 0 { gap = true; continue }
             let x = 70 + (bounds.width - 85) * CGFloat(index) / CGFloat(max(1, values.count - 1))
             let y = 10 + (bounds.height - 25) * CGFloat(ms) / CGFloat(max(1, peak))
             let point = NSPoint(x: x, y: y)
-            if index == 0 { path.move(to: point) } else { path.line(to: point) }
+            if gap { path.move(to: point); gap = false } else { path.line(to: point) }
             NSColor.systemTeal.setFill()
             NSBezierPath(ovalIn: NSRect(x: x-2, y: y-2, width: 4, height: 4)).fill()
         }
