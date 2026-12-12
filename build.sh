@@ -12,18 +12,20 @@ case "$BUILD_ARCH" in
   *) echo 'HAPP_BUILD_ARCH must be arm64 or x86_64.' >&2; exit 1 ;;
 esac
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp Resources/HM.icns "$APP/Contents/Resources/HM.icns"
 cp Resources/Translations.json "$APP/Contents/Resources/Translations.json"
 xcrun clang -target "$BUILD_ARCH-apple-macosx13.0" -O2 -c Sources/HTTPProbe.c -o "$STAGING/probe.o"
-xcrun swiftc Sources/*.swift "$STAGING/probe.o" -import-objc-header Sources/HTTPProbe.h -lcurl -target "$BUILD_ARCH-apple-macosx13.0" -module-cache-path "$PWD/.build/ModuleCache" -O -framework AppKit -framework ApplicationServices -framework SystemConfiguration -framework ServiceManagement -framework UserNotifications -o "$APP/Contents/MacOS/HappMonitor"
+xcrun swiftc Sources/*.swift "$STAGING/probe.o" -import-objc-header Sources/HTTPProbe.h -lcurl -target "$BUILD_ARCH-apple-macosx13.0" -module-cache-path "$PWD/.build/ModuleCache" -O -framework IOKit -framework Carbon -framework AppKit -framework ApplicationServices -framework SystemConfiguration -framework ServiceManagement -framework UserNotifications -o "$APP/Contents/MacOS/HappMonitor"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>HappMonitor</string>
 <key>CFBundleIdentifier</key><string>local.deniszutaev.happ-monitor</string>
+<key>CFBundleIconFile</key><string>HM.icns</string>
 <key>CFBundleName</key><string>Happ Monitor</string>
-<key>CFBundleVersion</key><string>6</string>
-<key>CFBundleShortVersionString</key><string>3.5</string>
+<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>4.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string><string>zh-Hans</string><string>es</string><string>fr</string><string>ar</string></array>
