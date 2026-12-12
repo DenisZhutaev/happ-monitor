@@ -13,7 +13,8 @@ case "$BUILD_ARCH" in
 esac
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/Translations.json "$APP/Contents/Resources/Translations.json"
-xcrun swiftc Sources/*.swift -target "$BUILD_ARCH-apple-macosx13.0" -module-cache-path "$PWD/.build/ModuleCache" -O -framework AppKit -framework ApplicationServices -framework SystemConfiguration -framework ServiceManagement -framework UserNotifications -o "$APP/Contents/MacOS/HappMonitor"
+xcrun clang -target "$BUILD_ARCH-apple-macosx13.0" -O2 -c Sources/HTTPProbe.c -o "$STAGING/probe.o"
+xcrun swiftc Sources/*.swift "$STAGING/probe.o" -import-objc-header Sources/HTTPProbe.h -lcurl -target "$BUILD_ARCH-apple-macosx13.0" -module-cache-path "$PWD/.build/ModuleCache" -O -framework AppKit -framework ApplicationServices -framework SystemConfiguration -framework ServiceManagement -framework UserNotifications -o "$APP/Contents/MacOS/HappMonitor"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,8 +22,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>HappMonitor</string>
 <key>CFBundleIdentifier</key><string>local.deniszutaev.happ-monitor</string>
 <key>CFBundleName</key><string>Happ Monitor</string>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>3.1</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>3.5</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string><string>zh-Hans</string><string>es</string><string>fr</string><string>ar</string></array>
