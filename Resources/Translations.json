@@ -1447,5 +1447,334 @@
     "es": "Restableciendo conexión",
     "fr": "Rétablissement de la connexion",
     "ar": "استعادة الاتصال"
+  },
+  "Сменить сервер": {
+    "en": "Switch server",
+    "zh-Hans": "切换服务器",
+    "es": "Cambiar servidor",
+    "fr": "Changer de serveur",
+    "ar": "تغيير الخادم"
+  },
+  "Избранные": {
+    "en": "Favorites",
+    "zh-Hans": "收藏",
+    "es": "Favoritos",
+    "fr": "Favoris",
+    "ar": "المفضلة"
+  },
+  "Резерв": {
+    "en": "Backup",
+    "zh-Hans": "备用",
+    "es": "Reserva",
+    "fr": "Secours",
+    "ar": "احتياطي"
+  },
+  "Режим": {
+    "en": "Mode",
+    "zh-Hans": "模式",
+    "es": "Modo",
+    "fr": "Mode",
+    "ar": "الوضع"
+  },
+  "Максимальная скорость": {
+    "en": "Speed",
+    "zh-Hans": "速度优先",
+    "es": "Velocidad",
+    "fr": "Vitesse",
+    "ar": "السرعة"
+  },
+  "Стабильность": {
+    "en": "Stability",
+    "zh-Hans": "稳定优先",
+    "es": "Estabilidad",
+    "fr": "Stabilité",
+    "ar": "الاستقرار"
+  },
+  "Экономичный": {
+    "en": "Power saving",
+    "zh-Hans": "省电",
+    "es": "Ahorro de energía",
+    "fr": "Économie d’énergie",
+    "ar": "توفير الطاقة"
+  },
+  "Экономия при заряде до 20%": {
+    "en": "Save power at 20% battery or lower",
+    "zh-Hans": "电量低于或等于 20% 时省电",
+    "es": "Ahorrar energía al 20 % o menos",
+    "fr": "Économiser à 20 % ou moins",
+    "ar": "توفير الطاقة عند 20٪ أو أقل"
+  },
+  "Мастер настройки": {
+    "en": "Setup assistant",
+    "zh-Hans": "设置向导",
+    "es": "Asistente de configuración",
+    "fr": "Assistant de configuration",
+    "ar": "معالج الإعداد"
+  },
+  "Сохранить настройки…": {
+    "en": "Export settings…",
+    "zh-Hans": "导出设置…",
+    "es": "Exportar ajustes…",
+    "fr": "Exporter les réglages…",
+    "ar": "تصدير الإعدادات…"
+  },
+  "Загрузить настройки…": {
+    "en": "Import settings…",
+    "zh-Hans": "导入设置…",
+    "es": "Importar ajustes…",
+    "fr": "Importer les réglages…",
+    "ar": "استيراد الإعدادات…"
+  },
+  "Диагностический отчёт…": {
+    "en": "Diagnostic report…",
+    "zh-Hans": "诊断报告…",
+    "es": "Informe de diagnóstico…",
+    "fr": "Rapport de diagnostic…",
+    "ar": "تقرير التشخيص…"
+  },
+  "Горячие клавиши": {
+    "en": "Keyboard shortcuts",
+    "zh-Hans": "快捷键",
+    "es": "Atajos de teclado",
+    "fr": "Raccourcis clavier",
+    "ar": "اختصارات لوحة المفاتيح"
+  },
+  "Проверять обновления ежедневно": {
+    "en": "Check for updates daily",
+    "zh-Hans": "每天检查更新",
+    "es": "Buscar actualizaciones a diario",
+    "fr": "Vérifier les mises à jour chaque jour",
+    "ar": "التحقق يوميًا من التحديثات"
+  },
+  "Проверить обновления…": {
+    "en": "Check for updates…",
+    "zh-Hans": "检查更新…",
+    "es": "Buscar actualizaciones…",
+    "fr": "Rechercher des mises à jour…",
+    "ar": "التحقق من التحديثات…"
+  },
+  "Нет сети": {
+    "en": "No network connection",
+    "zh-Hans": "无网络连接",
+    "es": "Sin conexión de red",
+    "fr": "Aucune connexion réseau",
+    "ar": "لا يوجد اتصال بالشبكة"
+  },
+  "Сохранён ручной выбор": {
+    "en": "Keeping your manual selection",
+    "zh-Hans": "保留手动选择",
+    "es": "Se mantiene la selección manual",
+    "fr": "Sélection manuelle conservée",
+    "ar": "تم حفظ اختيارك اليدوي"
+  },
+  "Задержка растёт": {
+    "en": "Latency is rising",
+    "zh-Hans": "延迟正在上升",
+    "es": "La latencia aumenta",
+    "fr": "La latence augmente",
+    "ar": "زمن الاستجابة يزداد"
+  },
+  "Меню": {
+    "en": "Menu",
+    "zh-Hans": "菜单",
+    "es": "Menú",
+    "fr": "Menu",
+    "ar": "القائمة"
+  },
+  "Включить": {
+    "en": "Enable",
+    "zh-Hans": "启用",
+    "es": "Activar",
+    "fr": "Activer",
+    "ar": "تفعيل"
+  },
+  "Комбинация занята": {
+    "en": "Shortcut unavailable",
+    "zh-Hans": "快捷键不可用",
+    "es": "Atajo no disponible",
+    "fr": "Raccourci indisponible",
+    "ar": "الاختصار غير متاح"
+  },
+  "Откройте Happ и выберите сервер": {
+    "en": "Open Happ and select a server",
+    "zh-Hans": "打开 Happ 并选择服务器",
+    "es": "Abre Happ y elige un servidor",
+    "fr": "Ouvrez Happ et choisissez un serveur",
+    "ar": "افتح Happ واختر خادمًا"
+  },
+  "Далее": {
+    "en": "Continue",
+    "zh-Hans": "继续",
+    "es": "Continuar",
+    "fr": "Continuer",
+    "ar": "متابعة"
+  },
+  "Доступ к управлению: разрешён": {
+    "en": "Control access granted",
+    "zh-Hans": "已授予控制权限",
+    "es": "Control autorizado",
+    "fr": "Contrôle autorisé",
+    "ar": "تم منح إذن التحكم"
+  },
+  "Выберите режим работы": {
+    "en": "Choose a mode",
+    "zh-Hans": "选择模式",
+    "es": "Elige un modo",
+    "fr": "Choisissez un mode",
+    "ar": "اختر الوضع"
+  },
+  "Файл содержит имена подписок и серверов": {
+    "en": "This file includes subscription and server names",
+    "zh-Hans": "此文件包含订阅和服务器名称",
+    "es": "El archivo incluye nombres de suscripciones y servidores",
+    "fr": "Le fichier contient les noms des abonnements et serveurs",
+    "ar": "يحتوي الملف على أسماء الاشتراكات والخوادم"
+  },
+  "Заменить настройки?": {
+    "en": "Replace settings?",
+    "zh-Hans": "替换设置？",
+    "es": "¿Reemplazar ajustes?",
+    "fr": "Remplacer les réglages ?",
+    "ar": "استبدال الإعدادات؟"
+  },
+  "Загрузить": {
+    "en": "Import",
+    "zh-Hans": "导入",
+    "es": "Importar",
+    "fr": "Importer",
+    "ar": "استيراد"
+  },
+  "Ошибка": {
+    "en": "Error",
+    "zh-Hans": "错误",
+    "es": "Error",
+    "fr": "Erreur",
+    "ar": "خطأ"
+  },
+  "Ошибка проверки обновлений": {
+    "en": "Update check failed",
+    "zh-Hans": "检查更新失败",
+    "es": "Error al buscar actualizaciones",
+    "fr": "Échec de la recherche de mises à jour",
+    "ar": "تعذّر التحقق من التحديثات"
+  },
+  "Установлена актуальная версия": {
+    "en": "You’re up to date",
+    "zh-Hans": "已是最新版本",
+    "es": "La versión está actualizada",
+    "fr": "Vous êtes à jour",
+    "ar": "الإصدار محدّث"
+  },
+  "Открыть релиз": {
+    "en": "View release",
+    "zh-Hans": "查看版本",
+    "es": "Ver versión",
+    "fr": "Voir la version",
+    "ar": "عرض الإصدار"
+  },
+  "Скачать и установить": {
+    "en": "Download and install",
+    "zh-Hans": "下载并安装",
+    "es": "Descargar e instalar",
+    "fr": "Télécharger et installer",
+    "ar": "تنزيل وتثبيت"
+  },
+  "Доступно обновление": {
+    "en": "Update available",
+    "zh-Hans": "有可用更新",
+    "es": "Actualización disponible",
+    "fr": "Mise à jour disponible",
+    "ar": "يوجد تحديث"
+  },
+  "Не удалось установить обновление": {
+    "en": "Update failed",
+    "zh-Hans": "更新失败",
+    "es": "Error de actualización",
+    "fr": "Échec de la mise à jour",
+    "ar": "فشل التحديث"
+  },
+  "Режим определяет интервал проверок HTTPS.": {
+    "en": "The selected mode sets the HTTPS check interval.",
+    "zh-Hans": "当前模式决定 HTTPS 检查间隔。",
+    "es": "El modo determina el intervalo de comprobación HTTPS.",
+    "fr": "Le mode définit la fréquence des contrôles HTTPS.",
+    "ar": "يحدد الوضع فترة فحص HTTPS."
+  },
+  "Серверы текущей сети": {
+    "en": "Servers on this network",
+    "zh-Hans": "当前网络的服务器",
+    "es": "Servidores de esta red",
+    "fr": "Serveurs de ce réseau",
+    "ar": "خوادم الشبكة الحالية"
+  },
+  "Сводка": {
+    "en": "Overview",
+    "zh-Hans": "概览",
+    "es": "Resumen",
+    "fr": "Résumé",
+    "ar": "ملخص"
+  },
+  "Час": {
+    "en": "Hour",
+    "zh-Hans": "小时",
+    "es": "Hora",
+    "fr": "Heure",
+    "ar": "ساعة"
+  },
+  "Сутки": {
+    "en": "Day",
+    "zh-Hans": "天",
+    "es": "Día",
+    "fr": "Jour",
+    "ar": "يوم"
+  },
+  "Неделя": {
+    "en": "Week",
+    "zh-Hans": "周",
+    "es": "Semana",
+    "fr": "Semaine",
+    "ar": "أسبوع"
+  },
+  "Сети": {
+    "en": "Networks",
+    "zh-Hans": "网络",
+    "es": "Redes",
+    "fr": "Réseaux",
+    "ar": "الشبكات"
+  },
+  "Стабильность за 28 дней": {
+    "en": "Stability over 28 days",
+    "zh-Hans": "28 天稳定性",
+    "es": "Estabilidad en 28 días",
+    "fr": "Stabilité sur 28 jours",
+    "ar": "الاستقرار خلال 28 يومًا"
+  },
+  "Серый цвет означает отсутствие данных": {
+    "en": "Gray indicates no data",
+    "zh-Hans": "灰色表示无数据",
+    "es": "Gris indica que no hay datos",
+    "fr": "Gris : aucune donnée",
+    "ar": "الرمادي يعني عدم وجود بيانات"
+  },
+  "Успешные проверки": {
+    "en": "Successful checks",
+    "zh-Hans": "成功检查",
+    "es": "Comprobaciones correctas",
+    "fr": "Vérifications réussies",
+    "ar": "الفحوصات الناجحة"
+  },
+  "Без переключения": {
+    "en": "Resolved without switching",
+    "zh-Hans": "未切换即恢复",
+    "es": "Resueltas sin cambiar",
+    "fr": "Résolus sans changement",
+    "ar": "استعادة بدون تبديل"
+  },
+  "Рост задержки": {
+    "en": "Latency warnings",
+    "zh-Hans": "延迟警报",
+    "es": "Alertas de latencia",
+    "fr": "Alertes de latence",
+    "ar": "تنبيهات التأخير"
   }
 }
