@@ -7,7 +7,7 @@ private final class TopOriginView: NSView {
     required init?(coder: NSCoder) { super.init(coder: coder); setAccessibilityElement(true); setAccessibilityRole(.group) }
     override func accessibilityChildren() -> [Any]? { subviews }
 }
-final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
+final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, NSTabViewDelegate {
     private var window: NSWindow?
     private var tabs: NSTabView!
     private var callbacks: [ObjectIdentifier: () -> Void] = [:]
@@ -103,7 +103,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         general.addSubview(checkbox("Не выбирать серверы с неизвестной страной", checked: store.preferences.blockUnknown, x: 12, y: 230, width: 600) { [weak self] value in self?.store.preferences.blockUnknown = value; self?.changed() })
         general.addSubview(label("Страны исключаются галочками. Если страна сервера не определилась, укажите её на вкладке «Серверы».", y: 278))
         general.addSubview(label("Для переключения серверов может понадобиться открытое окно Happ. Сама проверка соединения работает в фоне.", y: 332))
-        general.addSubview(label("Настройки сохраняются сразу. Неудачный сервер исключается на 10 минут. При выборе учитываются три замера и история подключений.", y: 392))
+        general.addSubview(label("Настройки сохраняются сразу. После неудачного подключения сервер исключается на 10 минут. При подборе учитываются задержка и история соединений.", y: 392))
         for (index, entry) in [("Пауза 15 мин", 15), ("Пауза на час", 60), ("До включения", -1), ("Возобновить", 0)].enumerated() {
             let button = NSButton(title: L(entry.0), target: self, action: #selector(invoke(_:)))
             button.frame = NSRect(x: 12 + index * 180, y: 435, width: 170, height: 28)
@@ -190,6 +190,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         addTab("История", historyScroll)
         addLanguageTab()
         addDiagnosticsTab()
+        addStatisticsTab()
+        tabs.delegate = self
         mirrorAndAlign(window.contentView!)
         if history { tabs.selectTabViewItem(at: 3) }
         window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
@@ -291,15 +293,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             let alert = NSAlert(); alert.messageText = L("Удалить локальные логи?")
             alert.addButton(withTitle: L("Удалить")); alert.addButton(withTitle: L("Отмена"))
             if alert.runModal() == .alertFirstButtonReturn {
-                do { try DiagnosticLog.shared.clear() } catch { self?.showDiagnosticError() }
+                do { try DiagnosticLog.shared.clear(); self?.clearRecent?() } catch { self?.showDiagnosticError() }
                 self?.refreshDiagnostics()
             }
         }
         let note = label("Логи хранятся локально до 24 часов, максимум 20 МБ. После сна или закрытия очистка выполняется при следующем запуске. Экспорт отправляется только вручную.", y: 404)
         note.frame.size.height = 64; view.addSubview(note)
-        addTab("Диагностика", view); refreshDiagnostics()
+        addTab("Диагностика", view)
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            guard let self, self.tabs.selectedTabViewItem?.identifier as? String == "Диагностика" else { return }
+            guard let self else { return }
+            if self.tabs.selectedTabViewItem?.identifier as? String == "Статистика" { self.refreshStatistics(); return }
+            guard self.tabs.selectedTabViewItem?.identifier as? String == "Диагностика" else { return }
             self.refreshDiagnostics()
         }
     }
@@ -308,8 +312,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let status = ["Connected": "подключено", "Disconnected": "отключено", "Connecting": "подключение", "Disconnecting": "отключение"][connectionStatus?() ?? ""] ?? "неизвестно"
         serviceLabel?.stringValue = L("Служба Happ: \(L(status))")
         diagnosisLabel?.stringValue = L(diagnosticSummary?() ?? "После подключения проверка связи запускается автоматически.")
-        let report = DiagnosticLog.shared.report(errorsOnly: errorsOnly)
-        diagnosticText?.string = DiagnosticLog.shared.unavailable ? L("Запись журнала недоступна. Проверьте свободное место и права доступа.") : (report.isEmpty ? L("Журнал пуст") : report)
+        let filter = errorsOnly
+        let target = diagnosticText
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let report = DiagnosticLog.shared.report(errorsOnly: filter)
+            let unavailable = DiagnosticLog.shared.unavailable
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.errorsOnly == filter, self.diagnosticText === target else { return }
+                target?.string = unavailable ? L("Запись журнала недоступна. Проверьте свободное место и права доступа.") : (report.isEmpty ? L("Журнал пуст") : report)
+            }
+        }
     }
     private func showDiagnosticError() {
         let alert = NSAlert(); alert.messageText = L("Не удалось сохранить отчёт"); alert.runModal()
@@ -332,4 +344,60 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         show(subscription: subscription, servers: servers); tabs.selectTabViewItem(withIdentifier: "Диагностика")
     }
 
+
+    var bestServers: (() -> [String])?
+    var clearRecent: (() -> Void)?
+    private weak var metrics: NSTextField?
+    private weak var chart: LatencyChart?
+    private weak var ranking: NSTextField?
+    private weak var failures: NSTextField?
+    func showStatistics(subscription: String?, servers: [ServerCandidate]) {
+        show(subscription: subscription, servers: servers)
+        tabs.selectTabViewItem(withIdentifier: "Статистика")
+    }
+    private func addStatisticsTab() {
+        let view = TopOriginView(frame: NSRect(x: 0, y: 0, width: 750, height: 470))
+        func heading(_ title: String, _ y: CGFloat) {
+            let field = label(title, x: 20, y: y)
+            field.font = .systemFont(ofSize: 15, weight: .semibold)
+            view.addSubview(field)
+        }
+        heading("За последние 24 часа", 16)
+        let info = label("Событий пока нет.", x: 20, y: 46)
+        info.frame.size.height = 65; view.addSubview(info); metrics = info
+        heading("Задержка HTTPS · последние 100 проверок", 118)
+        let graph = LatencyChart(frame: NSRect(x: 20, y: 150, width: 700, height: 95))
+        view.addSubview(graph); chart = graph
+        heading("Лучшие серверы в этой сети · текущий сеанс", 260)
+        let best = label("", x: 20, y: 287)
+        best.frame.size.height = 83; view.addSubview(best); ranking = best
+        heading("Последние ошибки", 378)
+        let errors = label("", x: 20, y: 405)
+        errors.frame.size.height = 56; view.addSubview(errors); failures = errors
+        addTab("Статистика", view)
+    }
+    func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        guard tabView === tabs else { return }
+        switch tabViewItem?.identifier as? String {
+        case "Статистика": refreshStatistics()
+        case "Диагностика": refreshDiagnostics()
+        default: break
+        }
+    }
+    private func refreshStatistics() {
+        guard let metrics else { return }
+        let names = bestServers?() ?? []
+        ranking?.stringValue = names.isEmpty ? L("Событий пока нет.") : names.joined(separator: "\n")
+        DispatchQueue.global(qos: .utility).async { [weak self, weak metrics] in
+            let report = DailyStats(DiagnosticLog.shared.snapshot())
+            DispatchQueue.main.async { [weak self, weak metrics] in
+                guard let self, let metrics, metrics === self.metrics else { return }
+                metrics.stringValue = report.summary
+                self.chart?.values = Array(report.latencies.suffix(100))
+                self.failures?.stringValue = report.errors.isEmpty ? L("Событий пока нет.") : report.errors.map {
+                    DateFormatter.localizedString(from: $0.timestamp, dateStyle: .none, timeStyle: .medium) + "   " + L(DailyStats.reason($0))
+                }.joined(separator: "\n")
+            }
+        }
+    }
 }

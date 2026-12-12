@@ -9,12 +9,15 @@ struct DiagnosticEvent: Codable {
 }
 /// Only allowlisted technical fields reach disk. No raw errors, server names or subscription URLs.
 final class DiagnosticLog {
-    static let shared = DiagnosticLog()
+    static let shared = CommandLine.arguments.contains("--menu-self-test") || CommandLine.arguments.contains("--ui-self-test")
+        ? DiagnosticLog(directory: FileManager.default.temporaryDirectory.appendingPathComponent("hm-test-" + UUID().uuidString))
+        : DiagnosticLog()
     static let retention: TimeInterval = 24 * 60 * 60
     static let maximumBytes = 20 * 1024 * 1024
     private let queue = DispatchQueue(label: "happ-monitor.diagnostics", qos: .utility)
     let directory: URL
     private let clock: () -> Date
+    private var bytesOnDisk = 0
     private var lastCleanup = Date.distantPast
     private var failure: String?
     private let allowed: Set<String> = ["version", "os", "status", "stage", "duration_ms", "latency_ms", "healthy", "verified", "error_code", "attempt", "candidate_count", "sample", "manual", "paused", "automatic", "permission", "reason", "language", "http_status", "endpoint", "candidate_id"]
@@ -36,7 +39,8 @@ final class DiagnosticLog {
     }
     private func entries(_ url: URL) -> [DiagnosticEvent] {
         guard let data = try? Data(contentsOf: url) else { return [] }
-        return data.split(separator: 10).compactMap { try? decoder().decode(DiagnosticEvent.self, from: Data($0)) }
+        let parser = decoder()
+        return data.split(separator: 10).compactMap { try? parser.decode(DiagnosticEvent.self, from: Data($0)) }
     }
     private func prepare() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -46,6 +50,13 @@ final class DiagnosticLog {
         guard force || now.timeIntervalSince(lastCleanup) >= 60 else { return }
         try prepare()
         for file in files() {
+            if let hour = Int(file.deletingPathExtension().lastPathComponent.dropFirst(7)) {
+                let start = Double(hour) * 3600
+                let cutoff = now.timeIntervalSince1970 - Self.retention
+                if start + 3600 <= cutoff { try FileManager.default.removeItem(at: file); continue }
+                if start > cutoff && start + 3600 <= now.timeIntervalSince1970 { continue }
+                if start > cutoff && start <= now.timeIntervalSince1970 && !force { continue }
+            }
             let old = entries(file)
             let keep = old.filter { now.timeIntervalSince($0.timestamp) < Self.retention && $0.timestamp <= now }
             if keep.isEmpty { try FileManager.default.removeItem(at: file) }
@@ -66,6 +77,7 @@ final class DiagnosticLog {
         while total > Self.maximumBytes, !sizes.isEmpty {
             let first = sizes.removeFirst(); try FileManager.default.removeItem(at: first.0); total -= first.1
         }
+        bytesOnDisk = total
     }
     private func append(_ event: DiagnosticEvent) {
         do {
@@ -79,10 +91,12 @@ final class DiagnosticLog {
             let handle = try FileHandle(forWritingTo: url)
             defer { try? handle.close() }
             try handle.seekToEnd(); try handle.write(contentsOf: data)
-            try enforceLimit(); failure = nil
+            bytesOnDisk += data.count
+            if bytesOnDisk > Self.maximumBytes { try enforceLimit() }
+            failure = nil
         } catch { failure = "write_failed" }
     }
-    func maintenance() { queue.async { do { try self.cleanup(now: self.clock(), force: true) } catch { self.failure = "cleanup_failed" } } }
+    func maintenance() { queue.async { do { try self.cleanup(now: self.clock()) } catch { self.failure = "cleanup_failed" } } }
     func snapshot(errorsOnly: Bool = false) -> [DiagnosticEvent] {
         queue.sync {
             do { try cleanup(now: clock(), force: true) } catch { failure = "cleanup_failed" }
@@ -90,10 +104,11 @@ final class DiagnosticLog {
         }
     }
     var unavailable: Bool { queue.sync { failure != nil } }
-    func clear() throws { try queue.sync { for file in files() { try FileManager.default.removeItem(at: file) }; failure = nil } }
+    func clear() throws { try queue.sync { for file in files() { try FileManager.default.removeItem(at: file) }; bytesOnDisk = 0; failure = nil } }
     func report(errorsOnly: Bool = false) -> String {
         let events = snapshot(errorsOnly: errorsOnly)
-        return events.compactMap { try? encoder().encode($0) }.compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n")
+        let serializer = encoder()
+        return events.compactMap { try? serializer.encode($0) }.compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n")
     }
 }
 

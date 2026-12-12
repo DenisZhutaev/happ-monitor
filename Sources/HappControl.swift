@@ -70,8 +70,17 @@ final class HappControl {
         AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         return root
     }
+    private func content() throws -> [AXUIElement] {
+        let app = try root()
+        let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        for window in windows.sorted(by: { text($0) == "Happ" && text($1) != "Happ" }) {
+            let nodes = all(window)
+            if nodes.contains(where: { text($0).hasPrefix("subscription:") }) { return nodes }
+        }
+        return all(app)
+    }
     func subscription(in elements: [AXUIElement]? = nil) throws -> AXUIElement {
-        let visible = try (elements ?? all(root())).filter { text($0).hasPrefix("subscription:") }
+        let visible = try (elements ?? content()).filter { text($0).hasPrefix("subscription:") }
         if !visible.isEmpty { cachedSubscriptions = visible }
         let subscriptions = cachedSubscriptions.filter { text($0).hasPrefix("subscription:") }
         let selected = subscriptions.filter { all($0).contains(where: isSelectedServer) }
@@ -93,22 +102,26 @@ final class HappControl {
     }
     func subscriptionName() throws -> String { name(try subscription()) }
     // One coherent tree read, on the serial control queue, rather than three full app traversals on the UI thread.
+    private func selectableName(_ element: AXUIElement) -> String? {
+        var actions: CFArray?
+        guard AXUIElementCopyActionNames(element, &actions) == .success else { return nil }
+        for action in actions as? [String] ?? [] {
+            var description: CFString?
+            AXUIElementCopyActionDescription(element, action as CFString, &description)
+            if description as String? == "Выбрать сервер" {
+                return text(element).components(separatedBy: ",")[0].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
+    }
     func snapshot() throws -> HappSnapshot {
-        let elements = all(try root())
+        let elements = try content()
         let subscription = try subscription(in: elements)
         let nodes = all(subscription)
         var names = Set<String>()
         let servers: [ServerCandidate] = nodes.compactMap { element in
-            var actions: CFArray?
-            guard AXUIElementCopyActionNames(element, &actions) == .success else { return nil }
-            let selectable = (actions as? [String] ?? []).contains { action in
-                var description: CFString?
-                AXUIElementCopyActionDescription(element, action as CFString, &description)
-                return description as String? == "Выбрать сервер"
-            }
-            guard selectable else { return nil }
+            guard let serverName = selectableName(element) else { return nil }
             let description = text(element)
-            let serverName = description.components(separatedBy: ",")[0].trimmingCharacters(in: .whitespaces)
             guard !serverName.isEmpty, names.insert(serverName).inserted else { return nil }
             return parseCandidate(description) ?? ServerCandidate(name: serverName, ping: -1)
         }
@@ -142,7 +155,17 @@ final class HappControl {
         }
         throw ControlError.message("В Happ нет команды: \(title)")
     }
-    func measure() throws { try perform(try subscription(), named: "Измерить пинг всех серверов") }
+    func measure(permitted: () -> Bool = { true }) throws {
+        let target = try subscription()
+        guard permitted() else { throw ControlError.message("Восстановление отменено пользователем") }
+        try perform(target, named: "Измерить пинг всех серверов")
+    }
+    func refine(_ name: String, permitted: () -> Bool) throws {
+        let nodes = all(try subscription()).filter { self.nameForPing($0) == name }
+        guard nodes.count == 1, permitted() else { throw ControlError.message("Сервер изменился, требуется новый замер") }
+        try perform(nodes[0], named: "Измерить пинг сервера")
+    }
+    private func nameForPing(_ node: AXUIElement) -> String? { parseCandidate(text(node))?.name }
     func candidates() throws -> [ServerCandidate] {
         eligibleCandidates(all(try subscription()).compactMap { parseCandidate(text($0)) })
     }
@@ -167,10 +190,11 @@ final class HappControl {
         }
     }
     func testing() throws -> Bool { all(try root()).contains { text($0) == "Тест пинга" } }
-    func select(_ candidate: ServerCandidate, preferences: MonitorPreferences) throws {
+    func select(_ candidate: ServerCandidate, preferences: MonitorPreferences, permitted: () -> Bool = { true }) throws {
         guard serverAllowed(candidate.name, subscription: try subscriptionName(), preferences: preferences) else { throw ControlError.message("Сервер исключён настройками выбора") }
-        let matches = all(try subscription()).filter { parseCandidate(text($0))?.name == candidate.name }
+        let matches = all(try subscription()).filter { selectableName($0) == candidate.name }
         guard matches.count == 1 else { throw ControlError.message("Сервер изменился, требуется новый замер") }
+        guard permitted() else { throw ControlError.message("Восстановление отменено пользователем") }
         try perform(matches[0], named: "Выбрать сервер")
     }
     func connect() throws {

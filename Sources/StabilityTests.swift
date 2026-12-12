@@ -50,5 +50,48 @@ func runStabilityTests() -> Int {
     check(automaticRecoveryReady(connected: true, failures: 2, connectedSince: now.addingTimeInterval(-31), settlingUntil: .distantPast, nextAttempt: .distantPast, now: now), "confirmed outage permits recovery")
     check(!automaticRecoveryReady(connected: false, failures: 0, connectedSince: nil, settlingUntil: now.addingTimeInterval(8), nextAttempt: .distantPast, now: now), "network change grace period")
     check(!automaticRecoveryReady(connected: false, failures: 0, connectedSince: nil, settlingUntil: .distantPast, nextAttempt: now.addingTimeInterval(120), now: now), "failure backoff respected while disconnected")
+    var history = RecentServers()
+    let scope = UUID()
+    let snapshot = HappSnapshot(subscription: sub, selected: nil, servers: nodes, candidates: nodes, testing: false)
+    for (i,node) in nodes.enumerated() {
+        history.record(scope: scope, sub: sub, server: node, latency: node.ping, now: now.addingTimeInterval(Double(i)-10))
+    }
+    history.prune()
+    let normal = MonitorPreferences()
+    check(history.shortlist(scope: scope, snapshot: snapshot, preferences: normal, skip: nil).map(\.name) == ["Finland","Germany"], "safe recent country list")
+    check(history.shortlist(scope: UUID(), snapshot: snapshot, preferences: normal, skip: nil).isEmpty, "no cross-network cache")
+    check(history.shortlist(scope: scope, snapshot: snapshot, preferences: normal, skip: "Finland").first?.name == "Germany", "skip broken active server")
+    check(history.recent(scope: scope, sub: sub, now: now.addingTimeInterval(86400)).isEmpty, "expire recent")
+    var pinned = normal; pinned.pinned[sub] = "Germany"
+    check(history.shortlist(scope: scope, snapshot: snapshot, preferences: pinned, skip: nil).map(\.name) == ["Germany"], "respect pin")
+    let race = ProbeRace()
+    race.complete(nil)
+    check(race.wait(until: .now(), count: 1) == nil, "first failure allows backup")
+    race.complete(ProbeResult(healthy: true, verified: true, milliseconds: 42, message: "ok"))
+    check(race.wait(until: .now(), count: 2)?.milliseconds == 42, "first confirmed result")
+    let stats = DailyStats([0,20,900,923].map { DiagnosticEvent(timestamp: now.addingTimeInterval(Double($0)), level: "info", event: "probe.accepted", operation: nil, fields: ["healthy":"true","latency_ms":"75"]) })
+    check(stats.seconds == 43 && stats.latencies.count == 4, "exclude unobserved gaps")
+    check(TunnelProbe.validResponse(code: 0, status: 204, matched: true, elapsed: 0.1), "native success")
+    check(!TunnelProbe.validResponse(code: 0, status: 204, matched: false, elapsed: 0.1), "reject other route")
+    check(!TunnelProbe.validResponse(code: 28, status: 204, matched: true, elapsed: 4), "reject timed out response")
+    check(!TunnelProbe.validResponse(code: 0, status: 200, matched: true, elapsed: 0.1), "reject captive portal")
+    check(!TunnelProbe.validResponse(code: 0, status: 204, matched: true, elapsed: .nan), "reject invalid timing")
+    let faster = ServerCandidate(name: "Germany", ping: 48)
+    let steady = ServerCandidate(name: "Finland", ping: 65)
+    var memory = RecentServers()
+    for server in [faster, steady] {
+        memory.record(scope: scope, sub: sub, server: server, latency: server.ping, now: now.addingTimeInterval(-120))
+    }
+    memory.record(scope: scope, sub: sub, server: faster, latency: nil, dropped: true, now: now.addingTimeInterval(-60))
+    let weights = memory.penalties(scope: scope, sub: sub)
+    let order = rankedServers(samples: [[faster, steady, nodes[0]]], subscription: sub, preferences: normal, penalties: weights)
+    check(order.map(\.name) == ["Finland", "Germany", "Авто"], "reliability within country tier")
+    check(memory.penalties(scope: UUID(), sub: sub).isEmpty, "no cross-network weight")
+    check(memory.penalties(scope: scope, sub: "other").isEmpty, "no cross-subscription weight")
+    memory.record(scope: scope, sub: sub, server: faster, latency: 49, now: now)
+    let nextDay = memory.recent(scope: scope, sub: sub, now: now.addingTimeInterval(86399))
+    check(nextDay.count == 1 && nextDay.first?.drops == 0 && nextDay.first?.successes == 1, "expire individual samples of active server")
+    for n in 1...8 { memory.record(scope: scope, sub: sub, server: ServerCandidate(name: "S" + String(n), ping: n), latency: n) }
+    check(memory.recent(scope: scope, sub: sub).count == 5, "five entries per network and subscription")
     return count
 }

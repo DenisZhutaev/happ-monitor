@@ -17,7 +17,7 @@ func runUISelfTests() {
         UIStrings.overrideLanguage = code
         settings.show(subscription: "Demo subscription", servers: servers)
         guard let window = app.windows.first(where: { $0.title == L("Настройки Happ Monitor") }), let root = window.contentView, let tabs = root.subviews.first as? NSTabView else { fputs("Missing settings window\n", stderr); exit(1) }
-        check(tabs.tabViewItems.count == 6, "six tabs in \(code)")
+        check(tabs.tabViewItems.count == 7, "seven tabs in \(code)")
         for tab in tabs.tabViewItems {
             let source = tab.identifier as! String
             check(tab.label == L(source), "tab localized: \(code)/\(source)")

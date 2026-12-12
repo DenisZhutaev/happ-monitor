@@ -1,4 +1,5 @@
 import Foundation
+import SystemConfiguration
 
 struct ServerRule: Codable {
     var country: String? = nil
@@ -72,6 +73,13 @@ func countryCode(for name: String) -> String? {
     countryCache.setObject((result ?? "") as NSString, forKey: key)
     return result
 }
+private let regionCodes = Locale.Region.isoRegions.map(\.identifier).filter { $0.count == 2 }
+private let regionMatchers: [(String, NSRegularExpression)] = regionCodes.compactMap { code in
+    let labels = ["ru_RU", "en_US"].compactMap { Locale(identifier: $0).localizedString(forRegionCode: code) } + [code]
+    let alternatives = labels.map(NSRegularExpression.escapedPattern).joined(separator: "|")
+    let pattern = #"(?i)(?<![\p{L}\p{N}])(?:"# + alternatives + #")(?![\p{L}\p{N}])"#
+    return (try? NSRegularExpression(pattern: pattern)).map { (code, $0) }
+}
 private func inferCountryCode(for name: String) -> String? {
     if isRussianServer(name) { return "RU" }
     let scalars = Array(name.unicodeScalars)
@@ -80,17 +88,12 @@ private func inferCountryCode(for name: String) -> String? {
             let a = scalars[index].value, b = scalars[index + 1].value
             if (0x1F1E6...0x1F1FF).contains(a) && (0x1F1E6...0x1F1FF).contains(b) {
                 let code = String(UnicodeScalar(a - 0x1F1E6 + 65)!) + String(UnicodeScalar(b - 0x1F1E6 + 65)!)
-                if Locale.Region.isoRegions.map(\.identifier).contains(code) { return code }
+                if regionCodes.contains(code) { return code }
             }
         }
     }
-    for code in Locale.Region.isoRegions.map(\.identifier) where code.count == 2 {
-        let labels = [Locale(identifier: "ru_RU").localizedString(forRegionCode: code), Locale(identifier: "en_US").localizedString(forRegionCode: code), code].compactMap { $0 }
-        for label in labels {
-            let pattern = "(?i)(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: label) + "(?![\\p{L}\\p{N}])"
-            if name.range(of: pattern, options: .regularExpression) != nil { return code }
-        }
-    }
+    let range = NSRange(name.startIndex..., in: name)
+    for (code, regex) in regionMatchers where regex.firstMatch(in: name, range: range) != nil { return code }
     if name.range(of: #"(?i)(?<![\p{L}])(сша|usa|uk)(?![\p{L}])"#, options: .regularExpression) != nil {
         return name.lowercased().contains("uk") ? "GB" : "US"
     }
@@ -115,7 +118,7 @@ func selectionExclusion(_ name: String, subscription: String, preferences: Monit
     return nil
 }
 
-func rankedServers(samples: [[ServerCandidate]], subscription: String, preferences: MonitorPreferences, now: Date = Date()) -> [ServerCandidate] {
+func rankedServers(samples: [[ServerCandidate]], subscription: String, preferences: MonitorPreferences, penalties: [String: Double] = [:], now: Date = Date()) -> [ServerCandidate] {
     var values: [String: [Int]] = [:]
     for sample in samples {
         for (name, servers) in Dictionary(grouping: sample, by: \.name) {
@@ -134,7 +137,7 @@ func rankedServers(samples: [[ServerCandidate]], subscription: String, preferenc
         let rate = Double(record.failures) / Double(max(1, record.successes + record.failures))
         let country = effectiveCountry(server.name, subscription: subscription, preferences: preferences)
         let favorite = preferences.rules[key]?.favorite == true || country.map { preferences.favoriteCountries.contains($0) } == true
-        return Double(server.ping) * (1 + rate * 2) * (favorite ? 0.8 : 1)
+        return Double(server.ping) * (1 + rate * 2) * (favorite ? 0.8 : 1) * (penalties[server.name] ?? 1)
     }
     return candidates.sorted {
         let leftCountry = effectiveCountry($0.name, subscription: subscription, preferences: preferences) != nil
@@ -183,7 +186,39 @@ func parseVPNInfo(_ output: String) -> VPNInfo {
                    interface: capture(#"InterfaceName\s*:\s*(utun\d+)"#),
                    address: capture(#"Addresses\s*:\s*<array>\s*\{\s*0\s*:\s*([0-9.]+)"#))
 }
+// Cache only a unique Happ service. Refresh after configuration changes and use
+// the system CLI when the native API cannot identify a complete tunnel.
+final class ServiceReader {
+    static let shared = ServiceReader()
+    private let lock = NSLock()
+    private var connection: SCNetworkConnection?
+    private var refreshAt = Date.distantPast
+    func read() -> VPNInfo? {
+        lock.lock(); defer { lock.unlock() }
+        if Date() >= refreshAt {
+            connection = nil
+            let output = runCommand("/usr/sbin/scutil", ["--nc", "list"], timeout: 3).output
+            let ids = output.components(separatedBy: .newlines).filter {
+                $0.contains("(su.ffg.happ)") && $0.contains("\"Happ\"")
+            }.compactMap { $0.split(separator: " ").compactMap { UUID(uuidString: String($0)) }.first }
+            if ids.count == 1 {
+                connection = SCNetworkConnectionCreateWithServiceID(nil, ids[0].uuidString as CFString, nil, nil)
+            }
+            refreshAt = Date().addingTimeInterval(120)
+        }
+        guard let connection, SCNetworkConnectionGetStatus(connection) == .connected,
+              let info = SCNetworkConnectionCopyExtendedStatus(connection) as? [String: Any],
+              let ip = info["IPv4"] as? [String: Any],
+              let name = ip["InterfaceName"] as? String, name.hasPrefix("utun"),
+              let address = (ip["Addresses"] as? [String])?.first else { return nil }
+        return VPNInfo(status: "Connected", interface: name, address: address)
+    }
+}
 func happStatus() -> VPNInfo {
+    if let status = ServiceReader.shared.read() { return status }
+    return commandStatus()
+}
+func commandStatus() -> VPNInfo {
     let result = runCommand("/usr/sbin/scutil", ["--nc", "status", "Happ"], timeout: 5)
     return result.code == 0 ? parseVPNInfo(result.output) : VPNInfo(status: "Unknown", interface: nil, address: nil)
 }
@@ -204,18 +239,53 @@ final class TunnelProbe {
     static func check(_ vpn: VPNInfo, operation: String? = nil) -> ProbeResult {
         guard vpn.connected, let interface = vpn.interface, interface.range(of: #"^utun[0-9]+$"#, options: .regularExpression) != nil,
               let address = vpn.address else { return ProbeResult(healthy: false, verified: false, milliseconds: nil, message: "Интерфейс туннеля не определён") }
-        for (index, url) in endpoints.enumerated() {
-            let started = Date()
-            let result = runCommand("/usr/bin/curl", ["-q", "--silent", "--ipv4", "--noproxy", "*", "--interface", "if!" + interface,
-                "--connect-timeout", "4", "--max-time", "7", "--max-filesize", "4096", "--output", "/dev/null", "--write-out", "%{http_code} %{time_total} %{local_ip}", url], timeout: 9)
-            let http = result.output.split(separator: " ").first.map(String.init) ?? ""
-            let safeHTTP = http.range(of: #"^[0-9]{3}$"#, options: .regularExpression) != nil ? http : "unknown"
-            let passed = probeLatency(code: result.code, output: result.output, expectedAddress: address) != nil
-            DiagnosticLog.shared.record("probe.endpoint.finished", level: passed ? "info" : "error", operation: operation, fields: ["endpoint": String(index + 1), "error_code": String(result.code), "http_status": safeHTTP, "duration_ms": String(Int(Date().timeIntervalSince(started) * 1000)), "healthy": String(passed)])
-            if let milliseconds = probeLatency(code: result.code, output: result.output, expectedAddress: address) {
-                return ProbeResult(healthy: true, verified: true, milliseconds: milliseconds, message: "HTTPS через туннель работает")
+        // Start a backup only if the first request fails or takes over one second.
+        let race = ProbeRace()
+        func launch(_ index: Int) {
+            DispatchQueue.global(qos: .utility).async {
+                race.complete(request(index, interface: interface, address: address, operation: operation))
             }
         }
+        launch(0)
+        if let result = race.wait(until: .now() + 1, count: 1) { return result }
+        launch(1)
+        if let result = race.wait(until: .now() + 9, count: 2) { return result }
         return ProbeResult(healthy: false, verified: true, milliseconds: nil, message: "Контрольные HTTPS-запросы через туннель не прошли")
+    }
+    private static func request(_ index: Int, interface: String, address: String, operation: String?) -> ProbeResult? {
+            let url = endpoints[index]
+            let started = Date()
+            var status = 0, elapsed = 0.0, matched: Int32 = 0
+            let code = hm_request(url, "if!" + interface, address, &status, &elapsed, &matched)
+            let passed = validResponse(code: code, status: status, matched: matched == 1, elapsed: elapsed)
+            DiagnosticLog.shared.record("probe.endpoint.finished", level: passed ? "info" : "error", operation: operation, fields: ["endpoint": String(index + 1), "error_code": String(code), "http_status": String(format: "%03d", status), "duration_ms": String(Int(Date().timeIntervalSince(started) * 1000)), "healthy": String(passed)])
+            guard passed else { return nil }
+            return ProbeResult(healthy: true, verified: true, milliseconds: Int(elapsed * 1000), message: "HTTPS через туннель работает")
+    }
+    static func validResponse(code: Int32, status: Int, matched: Bool, elapsed: Double) -> Bool {
+        code == 0 && status == 204 && matched && elapsed.isFinite && elapsed >= 0 && elapsed < 60
+    }
+}
+
+final class ProbeRace {
+    private let lock = NSLock()
+    private let signal = DispatchSemaphore(value: 0)
+    private var winner: ProbeResult?
+    private var finished = 0
+    func complete(_ result: ProbeResult?) {
+        lock.lock()
+        if winner == nil { winner = result }
+        finished += 1
+        lock.unlock()
+        signal.signal()
+    }
+    func wait(until deadline: DispatchTime, count: Int) -> ProbeResult? {
+        while true {
+            lock.lock()
+            let result = winner, done = finished >= count
+            lock.unlock()
+            if done || result != nil { return result }
+            if signal.wait(timeout: deadline) == .timedOut { return nil }
+        }
     }
 }
