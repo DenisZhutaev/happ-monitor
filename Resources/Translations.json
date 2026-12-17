@@ -1776,5 +1776,33 @@
     "es": "Alertas de latencia",
     "fr": "Alertes de latence",
     "ar": "تنبيهات التأخير"
+  },
+  "Оформление": {
+    "en": "Appearance",
+    "zh-Hans": "外观",
+    "es": "Apariencia",
+    "fr": "Apparence",
+    "ar": "المظهر"
+  },
+  "Как в системе": {
+    "en": "System",
+    "zh-Hans": "跟随系统",
+    "es": "Sistema",
+    "fr": "Système",
+    "ar": "حسب النظام"
+  },
+  "Светлая": {
+    "en": "Light",
+    "zh-Hans": "浅色",
+    "es": "Claro",
+    "fr": "Clair",
+    "ar": "فاتح"
+  },
+  "Тёмная": {
+    "en": "Dark",
+    "zh-Hans": "深色",
+    "es": "Oscuro",
+    "fr": "Sombre",
+    "ar": "داكن"
   }
 }
