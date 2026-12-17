@@ -1,20 +1,23 @@
 English · [Русский](README.md)
 
-# Happ Monitor 4.1
+# Happ Monitor 4.2
 
 A macOS menu bar companion for [Happ](https://www.happ.su/). The center stroke of the HM icon turns green when a request through the tunnel succeeds. Open the menu to see latency, switch servers or repair a connection.
 
-[Download Happ Monitor 4.1 for Apple silicon](https://github.com/DenisZhutaev/happ-monitor/releases/download/v4.1.0/Happ-Monitor-4.1-arm64.dmg) · macOS 13+
+[Download Happ Monitor 4.2 for Apple silicon](https://github.com/DenisZhutaev/happ-monitor/releases/download/v4.2.0/Happ-Monitor-4.2-arm64.dmg) · macOS 13+
 
 Open the disk image and drag Happ Monitor into Applications. This build uses a local signing certificate and is not notarized by Apple. macOS may block it. You can also build from source below. Intel Macs require a source build.
 
-![Happ Monitor 4.1 menu with server selection, modes and connection repair](docs/assets/settings-demo-v4-1.gif)
+## Appearance in 4.2
 
-The walkthrough shows connection repair and both appearances using sample data.
+Open **HM → Country and server settings… → General** and choose **System**, **Light** or **Dark** under **Appearance**. The change takes effect immediately and survives a restart. System follows the Mac’s appearance. Light and Dark affect only Happ Monitor.
 
-## New in 4.1
+![Switching between System, Light and Dark in Happ Monitor 4.2](docs/assets/settings-demo-v4-2.gif)
 
-- The menu puts connection status first and plots HTTPS latency against a dotted grid.
+On macOS 27, Happ Monitor explicitly requests visible icons for its main menu commands. All commands keep their text labels. The theme selector is available in all six interface languages.
+
+### Navigation and modes
+
 - Settings use a sidebar in wide windows and tabs in compact windows. The current section stays selected when you resize.
 - Change modes in General or in the HM menu. On a healthy connection the target intervals are 12 seconds for speed, 20 for stability and 36 for energy saving.
 - Use the help button next to the mode selector for indicator colors and server selection rules.
