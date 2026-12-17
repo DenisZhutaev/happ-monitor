@@ -24,8 +24,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>local.deniszutaev.happ-monitor</string>
 <key>CFBundleIconFile</key><string>HM.icns</string>
 <key>CFBundleName</key><string>Happ Monitor</string>
-<key>CFBundleVersion</key><string>7</string>
-<key>CFBundleShortVersionString</key><string>4.0</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>4.1</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string><string>zh-Hans</string><string>es</string><string>fr</string><string>ar</string></array>

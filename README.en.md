@@ -1,16 +1,23 @@
 English · [Русский](README.md)
 
-# Happ Monitor 4.0
+# Happ Monitor 4.1
 
-A macOS menu bar companion for [Happ](https://www.happ.su/). The HM icon turns green when a request through the tunnel succeeds. Open the menu to see latency, switch servers or repair a connection.
+A macOS menu bar companion for [Happ](https://www.happ.su/). The center stroke of the HM icon turns green when a request through the tunnel succeeds. Open the menu to see latency, switch servers or repair a connection.
 
-[Download Happ Monitor 4.0 for Apple silicon](https://github.com/DenisZhutaev/happ-monitor/releases/download/v4.0.0/Happ-Monitor-4.0-arm64.dmg) · macOS 13+
+[Download Happ Monitor 4.1 for Apple silicon](https://github.com/DenisZhutaev/happ-monitor/releases/download/v4.1.0/Happ-Monitor-4.1-arm64.dmg) · macOS 13+
 
 Open the disk image and drag Happ Monitor into Applications. This build uses a local signing certificate and is not notarized by Apple. macOS may block it. You can also build from source below. Intel Macs require a source build.
 
-![Happ Monitor 4.0 menu with server selection, modes and connection repair](docs/assets/settings-demo-v4-0.gif)
+![Happ Monitor 4.1 menu with server selection, modes and connection repair](docs/assets/settings-demo-v4-1.gif)
 
-Illustrated walkthrough with sample servers and timings.
+The walkthrough shows connection repair and both appearances using sample data.
+
+## New in 4.1
+
+- The menu puts connection status first and plots HTTPS latency against a dotted grid.
+- Settings use a sidebar in wide windows and tabs in compact windows. The current section stays selected when you resize.
+- Change modes in General or in the HM menu. On a healthy connection the target intervals are 12 seconds for speed, 20 for stability and 36 for energy saving.
+- Use the help button next to the mode selector for indicator colors and server selection rules.
 
 ## Everyday use
 
