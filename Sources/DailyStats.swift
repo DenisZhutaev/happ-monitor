@@ -52,25 +52,36 @@ struct DailyStats {
 
 final class LatencyChart: NSView {
     var values: [Int] = [] { didSet { needsDisplay = true } }
+    var tint: NSColor = HMStyle.ink { didSet { if tint != oldValue { needsDisplay = true } } }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let small = bounds.height < 50
+        let left: CGFloat = small ? 4 : 86
+        let pad: CGFloat = small ? 4 : 14
+        if !small { HMStyle.fill(bounds,HMStyle.surface,16) }
+        HMStyle.ink.withAlphaComponent(0.16).setFill()
+        for x in stride(from:left,through:bounds.width-pad,by:9) {
+            for y in stride(from:bounds.midY.truncatingRemainder(dividingBy:9),through:bounds.height,by:9) {
+                NSBezierPath(ovalIn:NSRect(x:x,y:y,width:1.6,height:1.6)).fill()
+            }
+        }
         guard let peak = values.max(), peak >= 0 else {
-            (L("Событий пока нет.") as NSString).draw(at: NSPoint(x: 14, y: 40), withAttributes: [.foregroundColor: NSColor.secondaryLabelColor])
+            if !small { (L("Событий пока нет.") as NSString).draw(at:NSPoint(x:14,y:40),withAttributes:[.foregroundColor:HMStyle.muted]) }
             return
         }
-        ("\(peak) ms" as NSString).draw(at: NSPoint(x: 10, y: bounds.height - 22), withAttributes: [.foregroundColor: NSColor.secondaryLabelColor])
+        if !small {
+            ("↑ \(peak) ms" as NSString).draw(at:NSPoint(x:10,y:bounds.midY-8),withAttributes:[.foregroundColor:HMStyle.muted,.font:NSFont.monospacedSystemFont(ofSize:11,weight:.medium)])
+        }
         let path = NSBezierPath()
         var gap = true
         for (index, ms) in values.enumerated() {
             if ms < 0 { gap = true; continue }
-            let x = 70 + (bounds.width - 85) * CGFloat(index) / CGFloat(max(1, values.count - 1))
-            let y = 10 + (bounds.height - 25) * CGFloat(ms) / CGFloat(max(1, peak))
+            let x = left + (bounds.width - left - pad) * CGFloat(index) / CGFloat(max(1, values.count - 1))
+            let y = pad + (bounds.height - 2*pad) * CGFloat(ms) / CGFloat(max(1, peak))
             let point = NSPoint(x: x, y: y)
             if gap { path.move(to: point); gap = false } else { path.line(to: point) }
-            NSColor.systemTeal.setFill()
+            tint.setFill()
             NSBezierPath(ovalIn: NSRect(x: x-2, y: y-2, width: 4, height: 4)).fill()
         }
-        NSColor.systemTeal.setStroke(); path.lineWidth = 2; path.stroke()
+        tint.setStroke(); path.lineJoinStyle = .round; path.lineWidth = small ? 1.6 : 2; path.stroke()
     }
 }

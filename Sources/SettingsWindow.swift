@@ -10,8 +10,59 @@ private final class TopOriginView: NSView {
 final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, NSTabViewDelegate {
     private var window: NSWindow?
     private var tabs: NSTabView!
+    private var rail = SectionRail()
+    private func setUpSections(in content: NSView) {
+        rail = SectionRail()
+        content.addSubview(rail)
+        let names = ["slider.horizontal.3","globe","server.rack","clock","character.bubble","stethoscope","chart.bar"]
+        for (i,item) in tabs.tabViewItems.enumerated() {
+            let button = NSButton(title:UIStrings.rtl ? item.label + "  " : "  " + item.label, target:self, action:#selector(openSection(_:)))
+            button.setButtonType(.pushOnPushOff)
+            button.isBordered = false
+            button.focusRingType = .exterior
+            button.alignment = UIStrings.rtl ? .right : .left
+            button.image = NSImage(systemSymbolName:names[i],accessibilityDescription:nil)
+            button.imagePosition = UIStrings.rtl ? .imageRight : .imageLeft
+            button.tag = i
+            button.setAccessibilityLabel(item.label)
+            button.frame = NSRect(x:24,y:122+i*45,width:156,height:32)
+            rail.addSubview(button)
+            rail.buttons.append(button)
+        }
+        rail.select(tabs.indexOfTabViewItem(tabs.selectedTabViewItem!))
+        layoutSections(content)
+    }
+    @objc private func openSection(_ button: NSButton) {
+        tabs.selectTabViewItem(at:button.tag)
+        rail.select(button.tag)
+    }
+    func windowDidResize(_ notification: Notification) {
+        if let content = window?.contentView, tabs != nil { layoutSections(content) }
+    }
+    private func layoutSections(_ content: NSView) {
+        let width = content.bounds.width, height = content.bounds.height
+        let compact = width < 990
+        rail.isHidden = compact
+        rail.frame = NSRect(x:UIStrings.rtl ? width-204 : 0,y:0,width:204,height:height)
+        let kind: NSTabView.TabType = compact ? .topTabsBezelBorder : .noTabsNoBorder
+        if tabs.tabViewType != kind { tabs.tabViewType = kind }
+        if compact {
+            tabs.frame = content.bounds.insetBy(dx:12,dy:10)
+        } else {
+            let x = (width-204-750)/2 + (UIStrings.rtl ? 0 : 204)
+            tabs.frame = NSRect(x:x,y:16,width:750,height:height-32)
+        }
+    }
     private var callbacks: [ObjectIdentifier: () -> Void] = [:]
     private let store: MonitorStore
+    private var displayModes: [MonitorMode] {
+        UIStrings.rtl ? Array(MonitorMode.allCases.reversed()) : MonitorMode.allCases
+    }
+    private weak var modeControl: NSSegmentedControl?
+    var onModeChange: (() -> Void)?
+    func refreshMode() {
+        modeControl?.selectedSegment = displayModes.firstIndex(of:store.preferences.mode ?? .stable) ?? 1
+    }
     var onChange: (() -> Void)?
     var onRequestNotifications: (() -> Void)?
     var onPause: ((Int) -> Void)?
@@ -79,34 +130,80 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         NSApp.setActivationPolicy(.regular)
         callbacks.removeAll(); mirroredViews.removeAll()
         countryCallbackKeys = []
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 550), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1002, height: 568), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = L("Настройки Happ Monitor")
-        window.delegate = self
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 800, height: 550)
+        window.contentMinSize = NSSize(width: 800, height: 550)
+        window.backgroundColor = HMStyle.paper
+        window.contentView = SettingsCanvas(frame:window.contentView!.bounds)
         self.window = window
         tabs = NSTabView(frame: NSRect(x: 12, y: 12, width: 776, height: 526))
         tabs.autoresizingMask = [.width, .height]
         window.contentView?.addSubview(tabs)
         let general = TopOriginView(frame: NSRect(x: 0, y: 0, width: 750, height: 470))
-        general.addSubview(label("Зелёный: трафик через VPN проходит. Жёлтый: проверка ещё не завершена или контрольные запросы не проходят. Красный: VPN отключён.", y: 14))
-        general.addSubview(label("Режим определяет интервал проверок HTTPS.", y: 64))
-        general.addSubview(checkbox("Автовосстановление", checked: store.preferences.automatic, x: 12, y: 116, width: 400) { [weak self] value in self?.store.preferences.automatic = value; self?.changed() })
-        let failureControl = checkbox("Уведомлять, если восстановить VPN не удалось", checked: store.preferences.notifications, x: 12, y: 154, width: 600) { [weak self] value in
+        func section(_ text: String, _ y: CGFloat, large: Bool = false) {
+            let field = label(text, x: 16, y: y)
+            field.font = .systemFont(ofSize: large ? 24 : 17, weight: .semibold)
+            general.addSubview(field)
+        }
+        section("Режим", 4, large:true)
+        let modes = displayModes
+        let duration = DateComponentsFormatter()
+        duration.unitsStyle = .abbreviated
+        duration.allowedUnits = [.second]
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.locale = UIStrings.locale
+        duration.calendar = calendar
+        let selector = NSSegmentedControl(labels:modes.map { L($0.rawValue) + "  ·  " + (duration.string(from:$0.period) ?? String(Int($0.period)) + " s") }, trackingMode:.selectOne, target:self, action:#selector(invoke(_:)))
+        selector.frame = NSRect(x:14,y:39,width:722,height:34)
+        selector.segmentDistribution = .fillEqually
+        selector.controlSize = .large
+        selector.selectedSegment = modes.firstIndex(of:store.preferences.mode ?? .stable) ?? 1
+        selector.setAccessibilityLabel(L("Режим"))
+        callbacks[ObjectIdentifier(selector)] = { [weak self, weak selector] in
+            guard let i = selector?.selectedSegment, modes.indices.contains(i) else { return }
+            self?.store.preferences.mode = modes[i]
+            self?.store.save()
+            self?.onModeChange?()
+        }
+        general.addSubview(selector)
+        modeControl = selector
+        let cadence = label("Режим определяет интервал проверок HTTPS.",x:16,y:80)
+        cadence.textColor = HMStyle.muted
+        general.addSubview(cadence)
+        let legend = L("Зелёный: трафик через VPN проходит. Жёлтый: проверка ещё не завершена или контрольные запросы не проходят. Красный: VPN отключён.")
+        let guide = [legend, L("Для переключения серверов может понадобиться открытое окно Happ. Сама проверка соединения работает в фоне."), L("Настройки сохраняются сразу. После неудачного подключения сервер исключается на 10 минут. При подборе учитываются задержка и история соединений.")].joined(separator:"\n\n")
+        let help = NSButton(title:"", target:self, action:#selector(invoke(_:)))
+        help.bezelStyle = .helpButton
+        help.frame = NSRect(x:704,y:3,width:28,height:28)
+        help.toolTip = guide
+        help.setAccessibilityLabel(guide)
+        callbacks[ObjectIdentifier(help)] = { dialog("Happ Monitor",guide) }
+        general.addSubview(help)
+        section("Восстановление связи",126)
+        general.addSubview(checkbox("Автовосстановление", checked: store.preferences.automatic, x: 16, y: 163, width: 400) { [weak self] value in self?.store.preferences.automatic = value; self?.changed() })
+        let failureControl = checkbox("Уведомлять, если восстановить VPN не удалось", checked: store.preferences.notifications, x: 16, y: 201, width: 600) { [weak self] value in
             self?.store.preferences.notifications = value; self?.successNotificationControl?.isEnabled = value
             self?.changed(); if value { self?.onRequestNotifications?() }
         }
         failureNotificationControl = failureControl; general.addSubview(failureControl)
-        let successControl = checkbox("Также уведомлять об успешном восстановлении", checked: store.preferences.notifySuccess, x: 12, y: 192, width: 600) { [weak self] value in self?.store.preferences.notifySuccess = value; self?.changed() }
+        let successControl = checkbox("Также уведомлять об успешном восстановлении", checked: store.preferences.notifySuccess, x: 16, y: 239, width: 600) { [weak self] value in self?.store.preferences.notifySuccess = value; self?.changed() }
         successControl.isEnabled = store.preferences.notifications; successNotificationControl = successControl; general.addSubview(successControl)
-        general.addSubview(checkbox("Не выбирать серверы с неизвестной страной", checked: store.preferences.blockUnknown, x: 12, y: 230, width: 600) { [weak self] value in self?.store.preferences.blockUnknown = value; self?.changed() })
-        general.addSubview(label("Страны исключаются галочками. Если страна сервера не определилась, укажите её на вкладке «Серверы».", y: 278))
-        general.addSubview(label("Для переключения серверов может понадобиться открытое окно Happ. Сама проверка соединения работает в фоне.", y: 332))
-        general.addSubview(label("Настройки сохраняются сразу. После неудачного подключения сервер исключается на 10 минут. При подборе учитываются задержка и история соединений.", y: 392))
+        general.addSubview(checkbox("Не выбирать серверы с неизвестной страной", checked: store.preferences.blockUnknown, x: 16, y: 277, width: 600) { [weak self] value in self?.store.preferences.blockUnknown = value; self?.changed() })
+        for button in general.subviews.compactMap({ $0 as? NSButton }) where button !== help {
+            if UIStrings.rtl {
+                button.alignment = .right
+                button.imagePosition = .imageRight
+            }
+        }
+        let hint = label("Страны исключаются галочками. Если страна сервера не определилась, укажите её на вкладке «Серверы».", x:16, y:316, width:716)
+        hint.textColor = HMStyle.muted
+        general.addSubview(hint)
+        section("Пауза", 389)
         for (index, entry) in [("Пауза 15 мин", 15), ("Пауза на час", 60), ("До включения", -1), ("Возобновить", 0)].enumerated() {
             let button = NSButton(title: L(entry.0), target: self, action: #selector(invoke(_:)))
-            button.frame = NSRect(x: 12 + index * 180, y: 435, width: 170, height: 28)
+            button.frame = NSRect(x: 12 + index * 180, y: 424, width: 170, height: 28)
             button.bezelStyle = .rounded
             callbacks[ObjectIdentifier(button)] = { [weak self] in
                 if entry.1 == 0 { self?.onResume?() } else { self?.onPause?(entry.1) }
@@ -192,6 +289,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         addDiagnosticsTab()
         addStatisticsTab()
         tabs.delegate = self
+        setUpSections(in: window.contentView!)
+        window.delegate = self
         mirrorAndAlign(window.contentView!)
         if history { tabs.selectTabViewItem(at: 3) }
         window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
@@ -248,7 +347,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
     }
     private func addLanguageTab() {
         let view = TopOriginView(frame: NSRect(x: 0, y: 0, width: 750, height: 470))
-        view.addSubview(label("Язык интерфейса", y: 24))
+        let heading = label("Язык интерфейса", y: 24)
+        heading.font = .systemFont(ofSize:24, weight:.semibold)
+        view.addSubview(heading)
         let popup = NSPopUpButton(frame: NSRect(x: 12, y: 70, width: 440, height: 32))
         for entry in UIStrings.languages {
             popup.addItem(withTitle: entry.1); popup.lastItem?.representedObject = entry.0
@@ -403,6 +504,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
     }
     func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         guard tabView === tabs else { return }
+        if let tabViewItem { rail.select(tabs.indexOfTabViewItem(tabViewItem)) }
+        if let page = tabViewItem?.view { mirrorAndAlign(page) }
         switch tabViewItem?.identifier as? String {
         case "Статистика": refreshStatistics()
         case "Диагностика": refreshDiagnostics()

@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.onOpenHapp = { [weak self] in self?.openHapp() }
         DiagnosticLog.shared.maintenance()
         DiagnosticLog.shared.record("app.started", fields: ["version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown", "os": ProcessInfo.processInfo.operatingSystemVersionString, "paused": String(store.preferences.paused()), "automatic": String(store.preferences.automatic)])
+        settings.onModeChange = { [weak self] in self?.prepareReserve(); self?.rebuildMenu() }
         settings.onChange = { [weak self] in self?.preferencesChanged() }
         settings.onRequestNotifications = { [weak self] in
             guard let self else { return }
@@ -1181,7 +1182,7 @@ extension AppDelegate {
         beginRecovery(manual:true, target:(pair[0],pair[1]))
     }
     @objc private func selectMode(_ row: NSMenuItem) {
-        store.preferences.mode = MonitorMode.allCases[row.tag]; store.save(); prepareReserve(); rebuildMenu()
+        store.preferences.mode = MonitorMode.allCases[row.tag]; settings.refreshMode(); store.save(); prepareReserve(); rebuildMenu()
     }
     @objc private func saver() {
         store.preferences.batterySaver = store.preferences.batterySaver == false; store.save(); rebuildMenu()
@@ -1222,7 +1223,7 @@ extension AppDelegate {
         }
     }
     @objc private func wizard() {
-        let first = dialog("Happ Monitor 4.0", "1/3    " + L("Откройте Happ и выберите сервер"), ["Открыть Happ","Далее","Отмена"])
+        let first = dialog("Happ Monitor 4.1", "1/3    " + L("Откройте Happ и выберите сервер"), ["Открыть Happ","Далее","Отмена"])
         if first == 2 { return }
         if first == 0 { openHapp() }
         let access = AXIsProcessTrusted()
@@ -1253,7 +1254,7 @@ extension AppDelegate {
     @objc private func diagnosticFile() {
         let panel = NSSavePanel(); panel.nameFieldStringValue = "Happ-Monitor-report.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let header = "Happ Monitor 4.0\n" + L(mode.rawValue) + "\n" + L(summary()) + "\n"
+        let header = "Happ Monitor 4.1\n" + L(mode.rawValue) + "\n" + L(summary()) + "\n"
         DispatchQueue.global(qos:.utility).async {
             let events = DiagnosticLog.shared
             let text = header + DailyStats(events.snapshot()).summary + "\n\n" + events.report(errorsOnly:true)
