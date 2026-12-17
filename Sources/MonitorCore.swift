@@ -11,7 +11,9 @@ struct ServerRecord: Codable {
     var failures = 0
     var blockedUntil: Date? = nil
 }
+enum InterfaceTheme: String, Codable, CaseIterable { case system, light, dark }
 struct MonitorPreferences: Codable {
+    var theme: InterfaceTheme?
     var mode: MonitorMode?
     var batterySaver: Bool?
     var updates: Bool?

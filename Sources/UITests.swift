@@ -27,6 +27,14 @@ func runUISelfTests() {
             guard let view = tab.view else { exit(1) }
             let views = descendants(view)
             if source == "Основные" {
+                guard let theme = views.first(where: { $0.identifier?.rawValue == "interfaceTheme" }) as? NSSegmentedControl else { fatalError("missing theme control") }
+                for choice in [InterfaceTheme.dark, .light, .system] {
+                    let index = (0..<theme.segmentCount).first { theme.label(forSegment:$0) == L(choice.label) }!
+                    theme.selectedSegment = index
+                    theme.sendAction(theme.action, to:theme.target)
+                    check(MonitorStore(defaults:defaults).preferences.theme == choice, "theme saved")
+                    check(window.appearance?.name == choice.appearance?.name, "theme applied")
+                }
                 let labels = views.compactMap { $0 as? NSTextField }
                 check(!labels.isEmpty, "general labels exist")
                 for label in labels {

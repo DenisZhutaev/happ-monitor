@@ -58,3 +58,36 @@ final class SectionRail: NSView {
         }
     }
 }
+
+extension InterfaceTheme {
+    var label: String {
+        switch self {
+        case .system: return "Как в системе"
+        case .light: return "Светлая"
+        case .dark: return "Тёмная"
+        }
+    }
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+extension NSMenu {
+    func applyAppearance(_ value: NSAppearance?) {
+        appearance = value
+        for item in items {
+            if item.image != nil {
+                #if compiler(>=6.4)
+                if #available(macOS 27.0, *) {
+                    item.preferredImageVisibility = .visible
+                }
+                #endif
+            }
+            item.submenu?.applyAppearance(value)
+        }
+    }
+}

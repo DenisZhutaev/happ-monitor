@@ -161,7 +161,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var recoverySubscription: String?
     private var candidateProbeStarted = false
 
+    private func applyTheme() {
+        let appearance = (store.preferences.theme ?? .system).appearance
+        NSApp.appearance = appearance
+        menu.applyAppearance(appearance)
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        applyTheme()
+        settings.onThemeChange = { [weak self] in self?.applyTheme() }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.menu = menu; menu.delegate = self; menu.autoenablesItems = false
         settings.bestServers = { [weak self] in
@@ -917,6 +924,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator()); action("Завершить Happ Monitor", #selector(quit))
         utilities(checksMenu)
         let icons: [Selector: String] = [
+            #selector(toggleAutomatic): "arrow.triangle.2.circlepath", #selector(requestAccessibility): "accessibility",
             #selector(repairNow): "wrench.and.screwdriver", #selector(recoverNow): "arrow.left.arrow.right",
             #selector(resumeVPN): "play", #selector(cancelRecoveryByUser): "xmark.circle",
             #selector(openSettings): "gearshape", #selector(openStatistics): "chart.bar",
@@ -927,6 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         checks.image = NSImage(systemSymbolName: "stethoscope", accessibilityDescription: nil)
         pause.image = NSImage(systemSymbolName: "pause", accessibilityDescription: nil)
+        menu.applyAppearance((store.preferences.theme ?? .system).appearance)
         liveMenuUpdates.forEach { $0() }
     }
     private func time(_ date: Date) -> String { let formatter = DateFormatter(); formatter.locale = UIStrings.locale; formatter.timeStyle = .medium; return formatter.string(from: date) }
@@ -1047,6 +1056,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.health = ProbeResult(healthy: true, verified: true, milliseconds: 42, message: "HTTPS через туннель работает")
         controller.healthAt = Date(); controller.subscription = "Demo"; controller.selected = "Finland"; controller.rebuildMenu()
         check(controller.menu.items.first?.view is MenuHeader, "compact header")
+        let actions = controller.menu.items.filter { !$0.isSeparatorItem && $0.view == nil }
+        check(!actions.isEmpty && actions.allSatisfy { $0.image != nil }, "all primary menu icons assigned")
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) {
+            check(actions.allSatisfy { $0.preferredImageVisibility == .visible }, "macOS 27 shows icons")
+        }
+        #endif
         check(texts().contains("HTTPS  42 ms"), "confirmed HTTPS duration")
         check(row(#selector(openStatistics)).menu === controller.menu, "statistics one click away")
         check(row(#selector(checkNow)).isEnabled, "traffic action enabled while menu stays open")
@@ -1175,6 +1191,7 @@ extension AppDelegate {
             if reserve?.name == name { row.image = NSImage(systemSymbolName:"shield",accessibilityDescription:L("Резерв")); row.toolTip = L("Резерв") }
         }
         if list.isEmpty { action("Настройки стран и серверов…",#selector(openSettings),parent:parent) }
+        parent.applyAppearance((store.preferences.theme ?? .system).appearance)
     }
     @objc private func switchTo(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? [String], pair.count == 2, pair[0] == subscription,
@@ -1223,7 +1240,7 @@ extension AppDelegate {
         }
     }
     @objc private func wizard() {
-        let first = dialog("Happ Monitor 4.1", "1/3    " + L("Откройте Happ и выберите сервер"), ["Открыть Happ","Далее","Отмена"])
+        let first = dialog("Happ Monitor 4.2", "1/3    " + L("Откройте Happ и выберите сервер"), ["Открыть Happ","Далее","Отмена"])
         if first == 2 { return }
         if first == 0 { openHapp() }
         let access = AXIsProcessTrusted()
@@ -1247,14 +1264,14 @@ extension AppDelegate {
             let data = try Data(contentsOf:url,options:.mappedIfSafe)
             let (preferences,language) = try PortableSettings.parse(data,current:store.preferences)
             guard dialog("Заменить настройки?",url.lastPathComponent,["Загрузить","Отмена"]) == 0 else { return }
-            store.preferences = preferences; UIStrings.preference = language
+            store.preferences = preferences; UIStrings.preference = language; applyTheme()
             store.save(); configureKeys(); preferencesChanged(); openSettings()
         } catch { dialog("Ошибка",error.localizedDescription) }
     }
     @objc private func diagnosticFile() {
         let panel = NSSavePanel(); panel.nameFieldStringValue = "Happ-Monitor-report.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let header = "Happ Monitor 4.1\n" + L(mode.rawValue) + "\n" + L(summary()) + "\n"
+        let header = "Happ Monitor 4.2\n" + L(mode.rawValue) + "\n" + L(summary()) + "\n"
         DispatchQueue.global(qos:.utility).async {
             let events = DiagnosticLog.shared
             let text = header + DailyStats(events.snapshot()).summary + "\n\n" + events.report(errorsOnly:true)

@@ -59,6 +59,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         UIStrings.rtl ? Array(MonitorMode.allCases.reversed()) : MonitorMode.allCases
     }
     private weak var modeControl: NSSegmentedControl?
+    var onThemeChange: (() -> Void)?
     var onModeChange: (() -> Void)?
     func refreshMode() {
         modeControl?.selectedSegment = displayModes.firstIndex(of:store.preferences.mode ?? .stable) ?? 1
@@ -135,6 +136,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 800, height: 550)
+        window.appearance = (store.preferences.theme ?? .system).appearance
         window.backgroundColor = HMStyle.paper
         window.contentView = SettingsCanvas(frame:window.contentView!.bounds)
         self.window = window
@@ -181,23 +183,43 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate, N
         help.setAccessibilityLabel(guide)
         callbacks[ObjectIdentifier(help)] = { dialog("Happ Monitor",guide) }
         general.addSubview(help)
-        section("Восстановление связи",126)
-        general.addSubview(checkbox("Автовосстановление", checked: store.preferences.automatic, x: 16, y: 163, width: 400) { [weak self] value in self?.store.preferences.automatic = value; self?.changed() })
-        let failureControl = checkbox("Уведомлять, если восстановить VPN не удалось", checked: store.preferences.notifications, x: 16, y: 201, width: 600) { [weak self] value in
+        let themeLabel = label("Оформление", x:16, y:117, width:178)
+        themeLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        general.addSubview(themeLabel)
+        let themes = UIStrings.rtl ? Array(InterfaceTheme.allCases.reversed()) : InterfaceTheme.allCases
+        let picker = NSSegmentedControl(labels: themes.map { L($0.label) }, trackingMode: .selectOne,
+                                        target: self, action: #selector(invoke(_:)))
+        picker.identifier = NSUserInterfaceItemIdentifier("interfaceTheme")
+        picker.frame = NSRect(x:196,y:110,width:540,height:34)
+        picker.controlSize = .large
+        picker.segmentDistribution = .fillEqually
+        picker.selectedSegment = themes.firstIndex(of:store.preferences.theme ?? .system) ?? 0
+        picker.setAccessibilityLabel(L("Оформление"))
+        callbacks[ObjectIdentifier(picker)] = { [weak self, weak picker] in
+            guard let self, let i = picker?.selectedSegment, themes.indices.contains(i) else { return }
+            self.store.preferences.theme = themes[i]
+            self.store.save()
+            self.window?.appearance = themes[i].appearance
+            self.onThemeChange?()
+        }
+        general.addSubview(picker)
+        section("Восстановление связи",162)
+        general.addSubview(checkbox("Автовосстановление", checked: store.preferences.automatic, x: 16, y: 193, width: 400) { [weak self] value in self?.store.preferences.automatic = value; self?.changed() })
+        let failureControl = checkbox("Уведомлять, если восстановить VPN не удалось", checked: store.preferences.notifications, x: 16, y: 228, width: 600) { [weak self] value in
             self?.store.preferences.notifications = value; self?.successNotificationControl?.isEnabled = value
             self?.changed(); if value { self?.onRequestNotifications?() }
         }
         failureNotificationControl = failureControl; general.addSubview(failureControl)
-        let successControl = checkbox("Также уведомлять об успешном восстановлении", checked: store.preferences.notifySuccess, x: 16, y: 239, width: 600) { [weak self] value in self?.store.preferences.notifySuccess = value; self?.changed() }
+        let successControl = checkbox("Также уведомлять об успешном восстановлении", checked: store.preferences.notifySuccess, x: 16, y: 263, width: 600) { [weak self] value in self?.store.preferences.notifySuccess = value; self?.changed() }
         successControl.isEnabled = store.preferences.notifications; successNotificationControl = successControl; general.addSubview(successControl)
-        general.addSubview(checkbox("Не выбирать серверы с неизвестной страной", checked: store.preferences.blockUnknown, x: 16, y: 277, width: 600) { [weak self] value in self?.store.preferences.blockUnknown = value; self?.changed() })
+        general.addSubview(checkbox("Не выбирать серверы с неизвестной страной", checked: store.preferences.blockUnknown, x: 16, y: 298, width: 600) { [weak self] value in self?.store.preferences.blockUnknown = value; self?.changed() })
         for button in general.subviews.compactMap({ $0 as? NSButton }) where button !== help {
             if UIStrings.rtl {
                 button.alignment = .right
                 button.imagePosition = .imageRight
             }
         }
-        let hint = label("Страны исключаются галочками. Если страна сервера не определилась, укажите её на вкладке «Серверы».", x:16, y:316, width:716)
+        let hint = label("Страны исключаются галочками. Если страна сервера не определилась, укажите её на вкладке «Серверы».", x:16, y:334, width:716)
         hint.textColor = HMStyle.muted
         general.addSubview(hint)
         section("Пауза", 389)
